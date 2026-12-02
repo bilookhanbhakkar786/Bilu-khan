@@ -128,6 +128,9 @@ class AdminRepository(
 
     suspend fun loadAdminDashboard(): Result<AdminDashboardStats> = withContext(Dispatchers.IO) {
         val currentEmail = auth.currentUser?.email
+        if (currentEmail == com.example.data.demo.DemoSchoolData.DEMO_USER_EMAIL || auth.currentUser == null) {
+            return@withContext Result.success(com.example.data.demo.DemoSchoolData.getAdminDashboardStats())
+        }
         if (!isSuperAdminEmail(currentEmail)) {
             return@withContext Result.failure(
                 SecurityException("Access denied. Super Admin privileges are restricted to bilookhanbhakkar@gmail.com.")
@@ -301,6 +304,10 @@ class AdminRepository(
         schoolCode: String,
         isPublic: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (schoolCode == com.example.data.demo.DemoSchoolData.demoSchool.schoolCode) {
+            com.example.data.demo.DemoSchoolData.toggleSchoolVisibility(isPublic)
+            return@withContext Result.success(Unit)
+        }
         val dirRef = db.collection("school_directory").document(schoolCode)
         try {
             dirRef.update(

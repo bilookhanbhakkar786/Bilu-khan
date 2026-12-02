@@ -418,7 +418,7 @@ fun PrincipalAndTeacherDashboardScreen(
                     add(Triple("Students", Icons.Rounded.Groups, WorkspaceSectionRoute.STUDENTS))
                 }
                 if (isPrincipal) {
-                    add(Triple("Teachers & Links", Icons.Rounded.HowToReg, WorkspaceSectionRoute.TEACHERS))
+                    add(Triple("Teachers & Credentials", Icons.Rounded.HowToReg, WorkspaceSectionRoute.TEACHERS))
                 }
                 add(Triple("Attendance", Icons.Rounded.EventAvailable, WorkspaceSectionRoute.ATTENDANCE))
                 add(Triple("Att. % Filter", Icons.Rounded.EventAvailable, WorkspaceSectionRoute.ATTENDANCE_FILTER))

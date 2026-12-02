@@ -1,5 +1,6 @@
 package com.example.ui.screens.principal
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -24,12 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upgrade
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,12 +55,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AcademicCalculators
 import com.example.data.model.ClassSection
+import com.example.data.model.StudentCredential
+import com.example.data.model.StudentCredentialLinks
 import com.example.data.model.StudentRecord
 import com.example.data.model.UserRole
 import com.example.ui.components.AttendanceDonutChart
@@ -66,6 +74,8 @@ import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AbsentRed
 import com.example.ui.theme.NavyPrimary
+import com.example.ui.theme.PresentGreen
+import com.example.ui.theme.PresentGreenBg
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkySoft
 import com.example.ui.viewmodel.HubUiState
@@ -78,6 +88,8 @@ fun StudentsManagementScreen(
     viewModel: HubViewModel,
     fixedSection: ClassSection? = null
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val isPrincipal = state.role == UserRole.PRINCIPAL
     val isStaff = isPrincipal || state.role == UserRole.TEACHER
     val canEdit = isPrincipal || state.currentTeacherPermissions.editStudents
@@ -87,6 +99,39 @@ fun StudentsManagementScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var detailStudent by remember { mutableStateOf<StudentRecord?>(null) }
     var deletingStudent by remember { mutableStateOf<StudentRecord?>(null) }
+    var showStudentCredDialog by remember { mutableStateOf(false) }
+    var editingStudentCred by remember { mutableStateOf<StudentCredential?>(null) }
+    var deletingStudentCred by remember { mutableStateOf<StudentCredential?>(null) }
+    var copiedCredNotice by remember { mutableStateOf<String?>(null) }
+
+    val schoolName = state.school?.name ?: "BL School Hub"
+    val schoolCode = state.school?.schoolCode.orEmpty()
+
+    fun shareStudentCred(cred: StudentCredential) {
+        val shareText = StudentCredentialLinks.buildShareMessage(
+            schoolName = schoolName,
+            schoolCode = schoolCode,
+            username = cred.username,
+            accessPassword = cred.accessPassword
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Student Login Credentials — $schoolName")
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share Student Credentials"))
+    }
+
+    fun copyStudentCred(cred: StudentCredential) {
+        val shareText = StudentCredentialLinks.buildShareMessage(
+            schoolName = schoolName,
+            schoolCode = schoolCode,
+            username = cred.username,
+            accessPassword = cred.accessPassword
+        )
+        clipboard.setText(AnnotatedString(shareText))
+        copiedCredNotice = "Student login (@${cred.username}) copied! Share it with your students on WhatsApp."
+    }
 
     val filteredStudents = remember(state.sessionStudents, state.classes, state.sections, searchQuery, filterSectionId, fixedSection) {
         AcademicCalculators.sortStudentsByClassAndRoll(
@@ -113,6 +158,169 @@ fun StudentsManagementScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(modifier = Modifier.widthIn(max = 880.dp)) {
+            if (isPrincipal && fixedSection == null) {
+                SectionCard(
+                    title = "Student Login Username & Password",
+                    trailing = {
+                        Button(
+                            onClick = {
+                                copiedCredNotice = null
+                                editingStudentCred = null
+                                showStudentCredDialog = true
+                            },
+                            modifier = Modifier.testTag("create_student_credentials_button")
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (state.studentCredentials.isEmpty()) "Create Login" else "Add New")
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "Create a dedicated Student Username & Password for $schoolName. Share these details with your students so they can open only your school.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (copiedCredNotice != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            color = PresentGreenBg,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = copiedCredNotice!!,
+                                color = PresentGreen,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    val savedCred = state.lastSavedStudentCredential
+                    if (savedCred != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            color = SkySoft,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Student Login Ready",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = NavyPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    TextButton(onClick = { viewModel.clearLastSavedStudentCredential() }) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                                Text(
+                                    text = "Username: ${savedCred.username}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = NavyPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Password: ${savedCred.accessPassword}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = RoyalBlue,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { shareStudentCred(savedCred) },
+                                        modifier = Modifier.weight(1f).testTag("share_student_cred_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Share")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { copyStudentCred(savedCred) },
+                                        modifier = Modifier.testTag("copy_student_cred_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Copy")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.studentCredentials.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "No Student Username & Password created yet. Tap 'Create Login' to set one for all students in this school.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AbsentRed
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        state.studentCredentials.forEach { cred ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Username: ${cred.username}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = NavyPrimary
+                                    )
+                                    Text(
+                                        text = "Password: ${cred.accessPassword}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = RoyalBlue
+                                    )
+                                }
+                                StatusPill(
+                                    label = cred.status.uppercase(),
+                                    textColor = PresentGreen,
+                                    backgroundColor = PresentGreenBg
+                                )
+                                IconButton(
+                                    onClick = { shareStudentCred(cred) },
+                                    modifier = Modifier.testTag("share_student_cred_${cred.usernameLower}")
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share Student Credentials", tint = RoyalBlue)
+                                }
+                                IconButton(
+                                    onClick = { copyStudentCred(cred) },
+                                    modifier = Modifier.testTag("copy_student_cred_${cred.usernameLower}")
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Student Credentials", tint = NavyPrimary)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        editingStudentCred = cred
+                                        showStudentCredDialog = true
+                                    },
+                                    modifier = Modifier.testTag("edit_student_cred_${cred.usernameLower}")
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Student Credentials", tint = RoyalBlue)
+                                }
+                                IconButton(
+                                    onClick = { deletingStudentCred = cred },
+                                    modifier = Modifier.testTag("delete_student_cred_${cred.usernameLower}")
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete Student Credentials", tint = AbsentRed)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -276,6 +484,146 @@ fun StudentsManagementScreen(
             dismissButton = { TextButton(onClick = { deletingStudent = null }) { Text("Cancel") } }
         )
     }
+
+    if (showStudentCredDialog) {
+        StudentCredentialDialog(
+            existing = editingStudentCred,
+            onDismiss = {
+                showStudentCredDialog = false
+                editingStudentCred = null
+            },
+            onSave = { username, password ->
+                viewModel.saveStudentCredential(
+                    existingUsernameLower = editingStudentCred?.usernameLower,
+                    username = username,
+                    accessPassword = password
+                )
+                showStudentCredDialog = false
+                editingStudentCred = null
+            }
+        )
+    }
+
+    if (deletingStudentCred != null) {
+        val cred = deletingStudentCred!!
+        AlertDialog(
+            onDismissRequest = { deletingStudentCred = null },
+            title = { Text("Remove Student Login?") },
+            text = {
+                Text("Students will no longer be able to open the school using @${cred.username}.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteStudentCredential(cred.usernameLower)
+                        deletingStudentCred = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AbsentRed)
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingStudentCred = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun StudentCredentialDialog(
+    existing: StudentCredential?,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var username by remember(existing) {
+        mutableStateOf(existing?.username ?: "students.${(100..999).random()}")
+    }
+    var password by remember(existing) {
+        mutableStateOf(existing?.accessPassword ?: "Stu${(1000..9999).random()}")
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (existing == null) "Create Student Username & Password" else "Edit Student Credentials")
+        },
+        text = {
+            Column {
+                Text(
+                    text = "All students in your school can use this Student Username and Password to sign in and view only your school.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = {
+                            username = it.filter { c -> c.isLetterOrDigit() || c == '.' || c == '_' || c == '-' }.take(40)
+                            validationError = null
+                        },
+                        label = { Text("Student Username (e.g. beacon.students)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("dialog_student_username_input")
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { username = "students.${(100..999).random()}" }) {
+                        Text("New")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it.take(100)
+                            validationError = null
+                        },
+                        label = { Text("Student Password") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("dialog_student_password_input")
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { password = "Stu${(1000..9999).random()}" }) {
+                        Text("New")
+                    }
+                }
+                if (validationError != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = validationError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanUser = username.trim().removePrefix("@").trim().lowercase()
+                    val cleanPass = password.trim()
+                    if (cleanUser.length < 3 || cleanUser.length > 40) {
+                        validationError = "Username must be 3–40 characters."
+                    } else if (cleanPass.length < 4 || cleanPass.length > 100) {
+                        validationError = "Password must be 4–100 characters."
+                    } else {
+                        onSave(cleanUser, cleanPass)
+                    }
+                },
+                modifier = Modifier.testTag("confirm_save_student_credentials")
+            ) {
+                Text("Save Student Login")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

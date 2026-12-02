@@ -1,7 +1,10 @@
 package com.example.ui.viewmodel
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
+import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -58,7 +61,8 @@ data class AuthUiState(
     val isSearchingSchools: Boolean = false,
     val incomingTeacherInviteCode: String? = null,
     val inviteBlockedPrincipalCode: String? = null,
-    val stagedTeacherCredentials: AuthViewModel.PendingTeacherCredentials? = null
+    val stagedTeacherCredentials: AuthViewModel.PendingTeacherCredentials? = null,
+    val stagedStudentCredentials: AuthViewModel.PendingStudentCredentials? = null
 )
 
 class AuthViewModel(
@@ -74,12 +78,19 @@ class AuthViewModel(
     private var hasRecordedSessionVisit = false
     private var pendingInviteToAutoAccept: String? = null
     private var pendingCredentialsToAutoAccept: PendingTeacherCredentials? = null
+    private var pendingStudentCredentialsToAutoAccept: PendingStudentCredentials? = null
 
     data class PendingTeacherCredentials(
         val username: String,
         val accessPassword: String,
         val fullName: String = "",
         val phone: String = ""
+    )
+
+    data class PendingStudentCredentials(
+        val username: String,
+        val accessPassword: String,
+        val fullName: String = ""
     )
 
     init {
@@ -117,9 +128,6 @@ class AuthViewModel(
                 errorMessage = null,
                 successMessage = null
             )
-        }
-        if (nextDest == AuthDestination.ONBOARD_STUDENT_CONNECT) {
-            searchSchools("")
         }
         viewModelScope.launch {
             authRepository.updateAccountIntent(user.id, allowedRole)
@@ -199,6 +207,42 @@ class AuthViewModel(
         )
     }
 
+    fun handleIncomingStudentCredentials(
+        username: String,
+        accessPassword: String,
+        fullName: String = ""
+    ) {
+        val creds = PendingStudentCredentials(
+            username = username.trim().removePrefix("@").trim().take(40),
+            accessPassword = accessPassword.trim().take(100),
+            fullName = fullName.trim().take(120)
+        )
+        _uiState.update { it.copy(stagedStudentCredentials = creds) }
+        val user = _uiState.value.user
+        if (user == null) {
+            pendingStudentCredentialsToAutoAccept = creds
+            return
+        }
+        if (_uiState.value.activeRole == UserRole.PRINCIPAL && _uiState.value.activeSchool != null) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "You already own ${_uiState.value.activeSchool?.name} as Principal. Sign out and use a Student Gmail account."
+                )
+            }
+            return
+        }
+        if (_uiState.value.activeRole == UserRole.TEACHER && _uiState.value.activeSchool != null) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "This Gmail account is registered as a Teacher in ${_uiState.value.activeSchool?.name}. Sign out and use a Student Gmail account."
+                )
+            }
+            return
+        }
+        pendingStudentCredentialsToAutoAccept = null
+        enterSchoolAsStudentByCredentials(creds.username, creds.accessPassword, creds.fullName)
+    }
+
     private fun loadCurrentUserContext() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -208,7 +252,29 @@ class AuthViewModel(
                         applyResolvedContext(ctx)
                         val queuedCreds = pendingCredentialsToAutoAccept
                         val queuedInvite = pendingInviteToAutoAccept
-                        if (queuedCreds != null) {
+                        val queuedStudentCreds = pendingStudentCredentialsToAutoAccept
+                        if (queuedStudentCreds != null) {
+                            pendingStudentCredentialsToAutoAccept = null
+                            if (ctx.activeRole == UserRole.PRINCIPAL && ctx.activeSchool != null) {
+                                _uiState.update {
+                                    it.copy(
+                                        errorMessage = "You already own ${ctx.activeSchool.name} as Principal. Sign out and sign in with a Student Gmail account."
+                                    )
+                                }
+                            } else if (ctx.activeRole == UserRole.TEACHER && ctx.activeSchool != null) {
+                                _uiState.update {
+                                    it.copy(
+                                        errorMessage = "This Gmail account is registered as a Teacher in ${ctx.activeSchool.name}. Sign out and sign in with a Student Gmail account."
+                                    )
+                                }
+                            } else {
+                                enterSchoolAsStudentByCredentials(
+                                    username = queuedStudentCreds.username,
+                                    accessPassword = queuedStudentCreds.accessPassword,
+                                    fullName = queuedStudentCreds.fullName
+                                )
+                            }
+                        } else if (queuedCreds != null) {
                             pendingCredentialsToAutoAccept = null
                             if (ctx.user.accountIntent == UserRole.STUDENT.dbValue || ctx.activeRole == UserRole.STUDENT) {
                                 _uiState.update {
@@ -312,9 +378,6 @@ class AuthViewModel(
             viewModelScope.launch {
                 adminRepository.recordAppVisit(ctx.user, ctx.activeSchool, ctx.activeRole)
             }
-        }
-        if (nextDest == AuthDestination.ONBOARD_STUDENT_CONNECT) {
-            searchSchools("")
         }
     }
 
@@ -558,6 +621,64 @@ class AuthViewModel(
         }
     }
 
+    fun enterSchoolAsStudentByCredentials(
+        username: String,
+        accessPassword: String,
+        fullName: String = ""
+    ) {
+        pendingStudentCredentialsToAutoAccept = null
+        val user = _uiState.value.user ?: return
+        val cleanUsername = username.trim().removePrefix("@").trim().take(40)
+        val cleanPassword = accessPassword.trim().take(100)
+        if (cleanUsername.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter the Student Username given by your Principal.") }
+            return
+        }
+        if (cleanPassword.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter the Student Password given by your Principal.") }
+            return
+        }
+        if (_uiState.value.activeRole == UserRole.PRINCIPAL && _uiState.value.activeSchool != null) {
+            _uiState.update {
+                it.copy(errorMessage = "This account owns a school as Principal. Sign out and use a Student Gmail account.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+            schoolRepository.verifyAndEnterSchoolAsStudentByCredentials(
+                username = cleanUsername,
+                accessPassword = cleanPassword,
+                userId = user.id,
+                studentFullName = fullName
+            ).onSuccess { enteredSchool ->
+                _uiState.update { it.copy(isBrowsingSchools = false, stagedStudentCredentials = null) }
+                authRepository.resolveAccountContext(user.id)
+                    .onSuccess { ctx ->
+                        applyResolvedContext(ctx)
+                        _uiState.update {
+                            it.copy(
+                                isBrowsingSchools = false,
+                                stagedStudentCredentials = null,
+                                successMessage = "Opened ${enteredSchool.name}."
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        destination = if (it.activeSchool == null) AuthDestination.ONBOARD_STUDENT_CONNECT else it.destination,
+                        errorMessage = err.message ?: "Invalid student username or password."
+                    )
+                }
+            }
+        }
+    }
+
     fun enterPublicSchoolAsStudent(school: School) {
         val user = _uiState.value.user ?: return
         viewModelScope.launch {
@@ -586,7 +707,6 @@ class AuthViewModel(
                             errorMessage = err.message ?: "This school could not be opened."
                         )
                     }
-                    searchSchools("")
                 }
         }
     }
@@ -600,7 +720,6 @@ class AuthViewModel(
                 successMessage = null
             )
         }
-        searchSchools("")
     }
 
     fun returnToActiveStudentSchool() {
@@ -755,17 +874,24 @@ class AuthViewModel(
     }
 
     companion object {
+        private tailrec fun Context.findActivity(): Activity? = when (this) {
+            is Activity -> this
+            is ContextWrapper -> baseContext.findActivity()
+            else -> null
+        }
+
         suspend fun reauthenticateInteractiveWithGoogle(
             activityContext: Context,
             authRepository: AuthRepository
         ): Result<Unit> {
+            val hostContext = activityContext.findActivity() ?: activityContext
             return try {
-                val credentialManager = CredentialManager.create(activityContext)
+                val credentialManager = CredentialManager.create(hostContext)
                 val option = GetSignInWithGoogleOption.Builder(
-                    activityContext.getString(R.string.default_web_client_id)
+                    hostContext.getString(R.string.default_web_client_id)
                 ).build()
                 val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                val result = credentialManager.getCredential(activityContext, request)
+                val result = credentialManager.getCredential(hostContext, request)
                 val cred = result.credential
                 if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
@@ -773,9 +899,17 @@ class AuthViewModel(
                 } else {
                     Result.failure(IllegalStateException("Unsupported Google credential type."))
                 }
-            } catch (_: GetCredentialCancellationException) {
-                Result.failure(IllegalStateException("Verification cancelled."))
+            } catch (e: GetCredentialCancellationException) {
+                Log.w("Auth", "Google re-auth cancelled: ${e.errorMessage}", e)
+                val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                Result.failure(
+                    IllegalStateException(
+                        if (detail != null) "Verification cancelled: $detail" else "Verification cancelled.",
+                        e
+                    )
+                )
             } catch (e: Exception) {
+                Log.e("Auth", "Google re-auth error: ${e.localizedMessage}", e)
                 Result.failure(IllegalStateException(e.localizedMessage ?: "Re-authentication failed.", e))
             }
         }
@@ -785,13 +919,14 @@ class AuthViewModel(
             preferredRole: UserRole,
             authRepository: AuthRepository
         ): Result<ResolvedAccountContext> {
+            val hostContext = activityContext.findActivity() ?: activityContext
             return try {
-                val credentialManager = CredentialManager.create(activityContext)
+                val credentialManager = CredentialManager.create(hostContext)
                 val option = GetSignInWithGoogleOption.Builder(
-                    activityContext.getString(R.string.default_web_client_id)
+                    hostContext.getString(R.string.default_web_client_id)
                 ).build()
                 val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                val result = credentialManager.getCredential(activityContext, request)
+                val result = credentialManager.getCredential(hostContext, request)
                 val cred = result.credential
                 if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
@@ -799,9 +934,17 @@ class AuthViewModel(
                 } else {
                     Result.failure(IllegalStateException("Unsupported Google credential type."))
                 }
-            } catch (_: GetCredentialCancellationException) {
-                Result.failure(IllegalStateException("Sign-in cancelled."))
+            } catch (e: GetCredentialCancellationException) {
+                Log.w("Auth", "Google sign-in cancelled: ${e.errorMessage}", e)
+                val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                Result.failure(
+                    IllegalStateException(
+                        if (detail != null) "Sign-in cancelled: $detail" else "Sign-in cancelled. If this happens on a Play Store build, verify App Signing SHA-1 is added in Firebase Console.",
+                        e
+                    )
+                )
             } catch (e: Exception) {
+                Log.e("Auth", "Google sign-in error: ${e.localizedMessage}", e)
                 Result.failure(IllegalStateException(e.localizedMessage ?: "Google Sign-In failed.", e))
             }
         }
@@ -811,15 +954,16 @@ class AuthViewModel(
             preferredRole: UserRole,
             authRepository: AuthRepository
         ): Result<ResolvedAccountContext?> {
+            val hostContext = activityContext.findActivity() ?: activityContext
             return try {
-                val credentialManager = CredentialManager.create(activityContext)
+                val credentialManager = CredentialManager.create(hostContext)
                 val googleIdOption = GetGoogleIdOption.Builder()
                     .setFilterByAuthorizedAccounts(true)
-                    .setServerClientId(activityContext.getString(R.string.default_web_client_id))
+                    .setServerClientId(hostContext.getString(R.string.default_web_client_id))
                     .setAutoSelectEnabled(true)
                     .build()
                 val request = GetCredentialRequest.Builder().addCredentialOption(googleIdOption).build()
-                val result = credentialManager.getCredential(activityContext, request)
+                val result = credentialManager.getCredential(hostContext, request)
                 val cred = result.credential
                 if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleCred = GoogleIdTokenCredential.createFrom(cred.data)

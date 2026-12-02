@@ -1,14 +1,14 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +27,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.Coil
 import coil.ImageLoader
-import com.example.data.model.TeacherInviteLinks
 import com.example.data.model.UserRole
 import com.example.data.model.isSuperAdminEmail
 import com.example.data.remote.DataUriFetcher
@@ -61,25 +61,9 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 class MainActivity : ComponentActivity() {
-
-    private var pendingTeacherInviteCode by mutableStateOf<String?>(null)
-
-    private fun captureInviteFromIntent(intent: Intent?) {
-        val candidates = listOfNotNull(
-            intent?.data?.getQueryParameter("code"),
-            intent?.dataString,
-            intent?.getStringExtra(Intent.EXTRA_TEXT)
-        )
-        val extracted = candidates.firstNotNullOfOrNull { TeacherInviteLinks.extractInviteCode(it) }
-        if (!extracted.isNullOrBlank()) {
-            pendingTeacherInviteCode = extracted
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        captureInviteFromIntent(intent)
 
         Coil.setImageLoader(
             ImageLoader.Builder(applicationContext)
@@ -95,34 +79,77 @@ class MainActivity : ComponentActivity() {
             BLSchoolHubTheme {
                 AppRoot(
                     auth = auth,
-                    firestore = firestore,
-                    pendingTeacherInviteCode = pendingTeacherInviteCode,
-                    onSetPendingTeacherInvite = { code -> pendingTeacherInviteCode = code },
-                    onConsumeTeacherInvite = { pendingTeacherInviteCode = null }
+                    firestore = firestore
                 )
             }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        captureInviteFromIntent(intent)
     }
 }
 
 @Composable
 private fun AppRoot(
     auth: FirebaseAuth,
-    firestore: FirebaseFirestore,
-    pendingTeacherInviteCode: String?,
-    onSetPendingTeacherInvite: (String) -> Unit,
-    onConsumeTeacherInvite: () -> Unit
+    firestore: FirebaseFirestore
 ) {
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     var preferredRoleIntent by rememberSaveable { mutableStateOf(UserRole.PRINCIPAL) }
     var pendingTeacherCredentials by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var pendingStudentCredentials by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var isDemoSession by rememberSaveable { mutableStateOf(false) }
     val user = currentUser
+
+    if (isDemoSession) {
+        key("demo_session_host") {
+            var showDemoAdminDashboard by rememberSaveable { mutableStateOf(false) }
+
+            if (showDemoAdminDashboard) {
+                val adminViewModel: AdminViewModel = viewModel(
+                    key = "admin_demo_session",
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY])
+                            AdminViewModel(AdminRepository(app))
+                        }
+                    }
+                )
+                SuperAdminDashboardScreen(
+                    adminViewModel = adminViewModel,
+                    onClose = { showDemoAdminDashboard = false }
+                )
+            } else {
+                val hubViewModel: HubViewModel = viewModel(
+                    key = "hub_demo_session",
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY])
+                            HubViewModel(SchoolRepository(app))
+                        }
+                    }
+                )
+                val hubState by hubViewModel.uiState.collectAsStateWithLifecycle()
+
+                AuthenticatedWorkspaceHost(
+                    school = com.example.data.demo.DemoSchoolData.demoSchool,
+                    user = com.example.data.demo.DemoSchoolData.demoUser,
+                    role = UserRole.PRINCIPAL,
+                    hubState = hubState,
+                    hubViewModel = hubViewModel,
+                    authViewModel = viewModel(
+                        key = "auth_demo_session",
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(this[APPLICATION_KEY])
+                                AuthViewModel(AuthRepository(app), SchoolRepository(app))
+                            }
+                        }
+                    ),
+                    onOpenAdminDashboard = { showDemoAdminDashboard = true },
+                    onExitDemoMode = { isDemoSession = false }
+                )
+            }
+        }
+        return
+    }
 
     if (user == null) {
         val context = LocalContext.current
@@ -132,64 +159,80 @@ private fun AppRoot(
         var signInError by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(Unit) {
-            val defaultSilentIntent = if (pendingTeacherInviteCode != null || pendingTeacherCredentials != null) UserRole.TEACHER else preferredRoleIntent
+            val defaultSilentIntent = when {
+                pendingTeacherCredentials != null -> UserRole.TEACHER
+                pendingStudentCredentials != null -> UserRole.STUDENT
+                else -> preferredRoleIntent
+            }
             AuthViewModel.attemptSilentGoogleSignIn(context, defaultSilentIntent, authRepository)
         }
 
-        UnauthenticatedWelcomeScreen(
-            selectedRoleIntent = if (preferredRoleIntent == UserRole.TEACHER && pendingTeacherInviteCode == null && pendingTeacherCredentials == null) {
-                UserRole.PRINCIPAL
-            } else {
-                preferredRoleIntent
-            },
-            pendingTeacherInviteCode = pendingTeacherInviteCode,
-            isSigningIn = isSigningIn,
-            errorMessage = signInError,
-            onSelectRoleIntent = { role ->
-                if (role == UserRole.PRINCIPAL || role == UserRole.STUDENT) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            UnauthenticatedWelcomeScreen(
+                selectedRoleIntent = preferredRoleIntent,
+                isSigningIn = isSigningIn,
+                errorMessage = signInError,
+                onSelectRoleIntent = { role ->
                     preferredRoleIntent = role
-                }
-            },
-            onApplyTeacherInviteCode = onSetPendingTeacherInvite,
-            onApplyTeacherCredentials = { username, password, name, phone ->
-                pendingTeacherCredentials = listOf(username, password, name, phone)
-                preferredRoleIntent = UserRole.TEACHER
-                scope.launch {
-                    isSigningIn = true
-                    signInError = null
-                    AuthViewModel.signInInteractiveWithGoogle(context, UserRole.TEACHER, authRepository)
-                        .onFailure { err ->
-                            signInError = err.message ?: "Google Sign-In failed."
-                        }
-                    isSigningIn = false
-                }
-            },
-            onDismissTeacherInvite = onConsumeTeacherInvite,
-            onDismissError = { signInError = null },
-            onContinueWithGoogle = { roleForSignIn ->
-                preferredRoleIntent = roleForSignIn
-                scope.launch {
-                    isSigningIn = true
-                    signInError = null
-                    AuthViewModel.signInInteractiveWithGoogle(context, roleForSignIn, authRepository)
-                        .onFailure { err ->
-                            signInError = err.message ?: "Google Sign-In failed."
-                        }
-                    isSigningIn = false
-                }
-            }
-        )
+                },
+                onApplyTeacherCredentials = { username, password, name, phone ->
+                    pendingStudentCredentials = null
+                    pendingTeacherCredentials = listOf(username, password, name, phone)
+                    preferredRoleIntent = UserRole.TEACHER
+                    scope.launch {
+                        isSigningIn = true
+                        signInError = null
+                        AuthViewModel.signInInteractiveWithGoogle(context, UserRole.TEACHER, authRepository)
+                            .onFailure { err ->
+                                signInError = err.message ?: "Google Sign-In failed."
+                            }
+                        isSigningIn = false
+                    }
+                },
+                onApplyStudentCredentials = { username, password, name ->
+                    pendingTeacherCredentials = null
+                    pendingStudentCredentials = listOf(username, password, name)
+                    preferredRoleIntent = UserRole.STUDENT
+                    scope.launch {
+                        isSigningIn = true
+                        signInError = null
+                        AuthViewModel.signInInteractiveWithGoogle(context, UserRole.STUDENT, authRepository)
+                            .onFailure { err ->
+                                signInError = err.message ?: "Google Sign-In failed."
+                            }
+                        isSigningIn = false
+                    }
+                },
+                onDismissError = { signInError = null },
+                onContinueWithGoogle = { roleForSignIn ->
+                    preferredRoleIntent = roleForSignIn
+                    scope.launch {
+                        isSigningIn = true
+                        signInError = null
+                        AuthViewModel.signInInteractiveWithGoogle(context, roleForSignIn, authRepository)
+                            .onFailure { err ->
+                                signInError = err.message ?: "Google Sign-In failed."
+                            }
+                        isSigningIn = false
+                    }
+                },
+                onOpenDemoLogin = { isDemoSession = true }
+            )
+        }
     } else {
         key(user.uid) {
             AuthenticatedSessionHost(
                 uid = user.uid,
                 userEmail = user.email,
-                preferredRoleIntent = if (pendingTeacherInviteCode != null || pendingTeacherCredentials != null) UserRole.TEACHER else preferredRoleIntent,
-                pendingTeacherInviteCode = pendingTeacherInviteCode,
+                preferredRoleIntent = when {
+                    pendingTeacherCredentials != null -> UserRole.TEACHER
+                    pendingStudentCredentials != null -> UserRole.STUDENT
+                    else -> preferredRoleIntent
+                },
                 pendingTeacherCredentials = pendingTeacherCredentials,
-                onSwitchAccountWithInvite = onSetPendingTeacherInvite,
-                onConsumeTeacherInvite = onConsumeTeacherInvite,
-                onConsumeTeacherCredentials = { pendingTeacherCredentials = null }
+                pendingStudentCredentials = pendingStudentCredentials,
+                onConsumeTeacherCredentials = { pendingTeacherCredentials = null },
+                onConsumeStudentCredentials = { pendingStudentCredentials = null }
             )
         }
     }
@@ -200,11 +243,10 @@ private fun AuthenticatedSessionHost(
     uid: String,
     userEmail: String?,
     preferredRoleIntent: UserRole,
-    pendingTeacherInviteCode: String?,
     pendingTeacherCredentials: List<String>?,
-    onSwitchAccountWithInvite: (String) -> Unit,
-    onConsumeTeacherInvite: () -> Unit,
-    onConsumeTeacherCredentials: () -> Unit
+    pendingStudentCredentials: List<String>?,
+    onConsumeTeacherCredentials: () -> Unit,
+    onConsumeStudentCredentials: () -> Unit
 ) {
     val authViewModel: AuthViewModel = viewModel(
         key = "auth_$uid",
@@ -225,19 +267,19 @@ private fun AuthenticatedSessionHost(
         }
     )
 
-    LaunchedEffect(pendingTeacherInviteCode, uid) {
-        val code = pendingTeacherInviteCode
-        if (!code.isNullOrBlank()) {
-            authViewModel.handleIncomingTeacherInvite(code)
-            onConsumeTeacherInvite()
-        }
-    }
-
     LaunchedEffect(pendingTeacherCredentials, uid) {
         val creds = pendingTeacherCredentials
         if (creds != null && creds.size >= 4) {
             authViewModel.handleIncomingTeacherCredentials(creds[0], creds[1], creds[2], creds[3])
             onConsumeTeacherCredentials()
+        }
+    }
+
+    LaunchedEffect(pendingStudentCredentials, uid) {
+        val creds = pendingStudentCredentials
+        if (creds != null && creds.size >= 3) {
+            authViewModel.handleIncomingStudentCredentials(creds[0], creds[1], creds[2])
+            onConsumeStudentCredentials()
         }
     }
 
@@ -299,43 +341,10 @@ private fun AuthenticatedSessionHost(
         )
     }
 
-    val blockedInviteCode = authState.inviteBlockedPrincipalCode
-    if (!blockedInviteCode.isNullOrBlank()) {
-        val isStudentLocked = userProfile?.accountIntent == UserRole.STUDENT.dbValue || activeRole == UserRole.STUDENT
-        val dialogEmail = userProfile?.email ?: userEmail ?: "this account"
-        AlertDialog(
-            onDismissRequest = authViewModel::dismissInviteBlockedPrompt,
-            title = { Text("Teacher Invite ($blockedInviteCode)") },
-            text = {
-                Text(
-                    if (isStudentLocked) {
-                        "This account ($dialogEmail) is permanently registered as a Student account and cannot become a Teacher or Principal. Sign out and sign in with another Gmail account to accept this Teacher invite."
-                    } else {
-                        "You are currently signed in as Principal ($dialogEmail) of ${activeSchool?.name ?: "your school"}. Sign out and sign in with another Gmail account to join via this Teacher invite link."
-                    }
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSwitchAccountWithInvite(blockedInviteCode)
-                        authViewModel.dismissInviteBlockedPrompt()
-                        authViewModel.logout()
-                    }
-                ) {
-                    Text("Sign Out & Login with Gmail")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = authViewModel::dismissInviteBlockedPrompt) {
-                    Text("Cancel")
-                }
-            }
-        )
-    } else if (authState.destination == AuthDestination.AUTHENTICATED_WORKSPACE && !authState.errorMessage.isNullOrBlank()) {
+    if (authState.destination == AuthDestination.AUTHENTICATED_WORKSPACE && !authState.errorMessage.isNullOrBlank()) {
         AlertDialog(
             onDismissRequest = authViewModel::clearMessages,
-            title = { Text("Invite Notice") },
+            title = { Text("Account Notice") },
             text = { Text(authState.errorMessage ?: "") },
             confirmButton = {
                 Button(onClick = authViewModel::clearMessages) {

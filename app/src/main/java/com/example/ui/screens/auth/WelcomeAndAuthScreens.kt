@@ -30,19 +30,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,8 +54,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -79,25 +74,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.data.model.TeacherInviteLinks
 import com.example.data.model.UserRole
 import com.example.ui.components.BLSchoolHubLogo
 import com.example.ui.components.FeedbackBanner
 import com.example.ui.components.LoadingOverlay
 import com.example.ui.components.RotatingHubSpinner
-import com.example.ui.components.SchoolAvatar
 import com.example.ui.components.SectionCard
-import com.example.ui.components.StatusPill
 import com.example.ui.theme.AbsentRed
 import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyPrimary
-import com.example.ui.theme.PresentGreen
-import com.example.ui.theme.PresentGreenBg
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkySoft
 import com.example.ui.viewmodel.AuthDestination
@@ -107,25 +98,29 @@ import com.example.ui.viewmodel.AuthViewModel
 @Composable
 fun UnauthenticatedWelcomeScreen(
     selectedRoleIntent: UserRole,
-    pendingTeacherInviteCode: String? = null,
     isSigningIn: Boolean,
     errorMessage: String?,
     onSelectRoleIntent: (UserRole) -> Unit,
-    onApplyTeacherInviteCode: (String) -> Unit = {},
     onApplyTeacherCredentials: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onDismissTeacherInvite: () -> Unit = {},
+    onApplyStudentCredentials: (String, String, String) -> Unit = { _, _, _ -> },
     onDismissError: () -> Unit,
-    onContinueWithGoogle: (UserRole) -> Unit
+    onContinueWithGoogle: (UserRole) -> Unit,
+    onOpenDemoLogin: () -> Unit = {}
 ) {
-    val activeRoleChoice = if (selectedRoleIntent == UserRole.STUDENT) UserRole.STUDENT else UserRole.PRINCIPAL
-    var showPasteInviteBox by remember { mutableStateOf(false) }
-    var teacherJoinTab by remember { mutableStateOf(0) }
-    var manualInviteInput by remember { mutableStateOf("") }
     var teacherUsernameInput by remember { mutableStateOf("") }
     var teacherPasswordInput by remember { mutableStateOf("") }
     var teacherFullNameInput by remember { mutableStateOf("") }
     var teacherPhoneInput by remember { mutableStateOf("") }
-    var manualInviteError by remember { mutableStateOf<String?>(null) }
+    var teacherInputError by remember { mutableStateOf<String?>(null) }
+
+    var principalUsernameInput by remember { mutableStateOf("") }
+    var principalPasswordInput by remember { mutableStateOf("") }
+    var principalInputError by remember { mutableStateOf<String?>(null) }
+
+    var studentUsernameInput by remember { mutableStateOf("") }
+    var studentPasswordInput by remember { mutableStateOf("") }
+    var studentFullNameInput by remember { mutableStateOf("") }
+    var studentInputError by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = Modifier
@@ -167,7 +162,10 @@ fun UnauthenticatedWelcomeScreen(
                             .padding(18.dp),
                         contentAlignment = Alignment.BottomStart
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             BLSchoolHubLogo(size = 54.dp)
                             Spacer(Modifier.width(12.dp))
                             Column {
@@ -179,7 +177,7 @@ fun UnauthenticatedWelcomeScreen(
                                 )
                                 Text(
                                     text = "Your School, One Digital Hub.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
                             }
@@ -187,268 +185,368 @@ fun UnauthenticatedWelcomeScreen(
                     }
                 }
 
-                if (!pendingTeacherInviteCode.isNullOrBlank()) {
-                    Spacer(Modifier.height(16.dp))
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("teacher_invite_received_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = SkySoft),
-                        border = BorderStroke(1.5.dp, RoyalBlue)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Link, contentDescription = null, tint = NavyPrimary)
-                                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "Select your role to continue",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NavyPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Principals create their school and generate separate login usernames & passwords for Teachers and Students. Teachers and Students sign in only using the credentials given by their Principal.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(14.dp))
+                RoleChoiceCard(
+                    title = "Principal",
+                    subtitle = "Create & manage your school, classes, attendance, results, and create Teacher & Student usernames and passwords.",
+                    icon = Icons.Rounded.AccountBalance,
+                    selected = selectedRoleIntent == UserRole.PRINCIPAL,
+                    testTag = "role_card_principal",
+                    onClick = {
+                        principalInputError = null
+                        teacherInputError = null
+                        studentInputError = null
+                        onSelectRoleIntent(UserRole.PRINCIPAL)
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                RoleChoiceCard(
+                    title = "Teacher",
+                    subtitle = "Sign in using the Teacher Username & Password provided by your Principal to manage your classes.",
+                    icon = Icons.Rounded.Badge,
+                    selected = selectedRoleIntent == UserRole.TEACHER,
+                    testTag = "role_card_teacher",
+                    onClick = {
+                        principalInputError = null
+                        teacherInputError = null
+                        studentInputError = null
+                        onSelectRoleIntent(UserRole.TEACHER)
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                RoleChoiceCard(
+                    title = "Student",
+                    subtitle = "Open only your school using the Student Username & Password provided by your Principal.",
+                    icon = Icons.Rounded.School,
+                    selected = selectedRoleIntent == UserRole.STUDENT,
+                    testTag = "role_card_student",
+                    onClick = {
+                        principalInputError = null
+                        teacherInputError = null
+                        studentInputError = null
+                        onSelectRoleIntent(UserRole.STUDENT)
+                    }
+                )
+
+                Spacer(Modifier.height(18.dp))
+
+                when (selectedRoleIntent) {
+                    UserRole.PRINCIPAL -> {
+                        Button(
+                            onClick = { onContinueWithGoogle(UserRole.PRINCIPAL) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .testTag("welcome_google_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                        ) {
+                            Icon(Icons.Rounded.AccountBalance, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Continue with Google as Principal",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = SkySoft.copy(alpha = 0.5f)),
+                            border = BorderStroke(1.dp, RoyalBlue.copy(alpha = 0.4f))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
-                                    text = "Teacher Invite Received",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = "Principal Portal Login",
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = NavyPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "You opened a Principal's Teacher invite (Code: $pendingTeacherInviteCode). Sign in with your Gmail account below to join the school immediately as a Teacher.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NavyDeep
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Button(
-                                onClick = { onContinueWithGoogle(UserRole.TEACHER) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .testTag("accept_teacher_invite_google_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue)
-                            ) {
+                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "Sign in with Gmail to Join School",
-                                    style = MaterialTheme.typography.labelLarge
+                                    text = "Or sign in with your Principal username and password.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            TextButton(
-                                onClick = onDismissTeacherInvite,
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Text("Use Principal or Student account instead")
-                            }
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = "Create or open a Principal or Student account",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NavyPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Sign in securely with Gmail. Accounts can be created directly by Principals and Students; Teachers join via a Principal's invite link.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(14.dp))
-                    RoleChoiceCard(
-                        title = "Principal",
-                        subtitle = "Create and manage your school, classes, students, attendance, results, visibility, and invite links for your teachers.",
-                        icon = Icons.Rounded.AccountBalance,
-                        selected = activeRoleChoice == UserRole.PRINCIPAL,
-                        testTag = "role_card_principal",
-                        onClick = { onSelectRoleIntent(UserRole.PRINCIPAL) }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    RoleChoiceCard(
-                        title = "Student",
-                        subtitle = "Open any public school directly without approval to explore classes, attendance, results, homework, and announcements.",
-                        icon = Icons.Rounded.School,
-                        selected = activeRoleChoice == UserRole.STUDENT,
-                        testTag = "role_card_student",
-                        onClick = { onSelectRoleIntent(UserRole.STUDENT) }
-                    )
-
-                    Spacer(Modifier.height(22.dp))
-                    Button(
-                        onClick = { onContinueWithGoogle(activeRoleChoice) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("welcome_google_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
-                    ) {
-                        Icon(Icons.Rounded.AccountBalance, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Continue with Google as ${activeRoleChoice.label}",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(
-                        onClick = {
-                            showPasteInviteBox = !showPasteInviteBox
-                            manualInviteError = null
-                        },
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .testTag("toggle_paste_teacher_invite")
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Invited as Teacher? Join via Link or Username")
-                    }
-
-                    if (showPasteInviteBox) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SkySoft.copy(alpha = 0.5f))
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                TabRow(selectedTabIndex = teacherJoinTab) {
-                                    Tab(
-                                        selected = teacherJoinTab == 0,
-                                        onClick = { teacherJoinTab = 0; manualInviteError = null },
-                                        text = { Text("Invite Link / Code") }
-                                    )
-                                    Tab(
-                                        selected = teacherJoinTab == 1,
-                                        onClick = { teacherJoinTab = 1; manualInviteError = null },
-                                        text = { Text("Username & Password") }
-                                    )
-                                }
                                 Spacer(Modifier.height(10.dp))
-                                if (teacherJoinTab == 0) {
-                                    OutlinedTextField(
-                                        value = manualInviteInput,
-                                        onValueChange = {
-                                            manualInviteInput = it
-                                            manualInviteError = null
-                                        },
-                                        label = { Text("Paste Invite Link or Code (e.g. TCH-XXXXXX)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_paste_invite_input")
-                                    )
-                                    if (manualInviteError != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = manualInviteError!!,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Button(
-                                        onClick = {
-                                            val code = TeacherInviteLinks.extractInviteCode(manualInviteInput)
-                                            if (code.isNullOrBlank()) {
-                                                manualInviteError = "Please paste a valid Teacher invite link or TCH-XXXXXX code."
-                                            } else {
-                                                onApplyTeacherInviteCode(code)
-                                                showPasteInviteBox = false
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_apply_invite_button")
-                                    ) {
-                                        Text("Continue to Gmail Sign-In as Teacher")
-                                    }
-                                } else {
+                                OutlinedTextField(
+                                    value = principalUsernameInput,
+                                    onValueChange = {
+                                        principalUsernameInput = it.take(40)
+                                        principalInputError = null
+                                    },
+                                    label = { Text("Username") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("principal_username_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = principalPasswordInput,
+                                    onValueChange = {
+                                        principalPasswordInput = it.take(100)
+                                        principalInputError = null
+                                    },
+                                    label = { Text("Password") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth().testTag("principal_password_input")
+                                )
+                                if (principalInputError != null) {
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "Enter the Username and Password given by your school principal, and your name:",
+                                        text = principalInputError!!,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.error
                                     )
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = teacherUsernameInput,
-                                        onValueChange = {
-                                            teacherUsernameInput = it.removePrefix("@").take(40)
-                                            manualInviteError = null
-                                        },
-                                        label = { Text("Username (e.g. ali.science)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_username_input")
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = teacherPasswordInput,
-                                        onValueChange = {
-                                            teacherPasswordInput = it.take(100)
-                                            manualInviteError = null
-                                        },
-                                        label = { Text("Password / Code") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_password_input")
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = teacherFullNameInput,
-                                        onValueChange = {
-                                            teacherFullNameInput = it.take(120)
-                                            manualInviteError = null
-                                        },
-                                        label = { Text("Your Full Name (e.g. Sir Ali)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_fullname_input")
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = teacherPhoneInput,
-                                        onValueChange = { teacherPhoneInput = it.take(40) },
-                                        label = { Text("Phone Number (Optional)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_phone_input")
-                                    )
-                                    if (manualInviteError != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = manualInviteError!!,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Button(
-                                        onClick = {
-                                            val cleanUser = teacherUsernameInput.trim().removePrefix("@").trim()
-                                            val cleanPass = teacherPasswordInput.trim()
-                                            val cleanName = teacherFullNameInput.trim()
-                                            if (cleanUser.isBlank()) {
-                                                manualInviteError = "Please enter your teacher username."
-                                            } else if (cleanPass.isBlank()) {
-                                                manualInviteError = "Please enter your password / access code."
-                                            } else if (cleanName.isBlank()) {
-                                                manualInviteError = "Please enter your full name."
-                                            } else {
-                                                onApplyTeacherCredentials(cleanUser, cleanPass, cleanName, teacherPhoneInput.trim())
-                                                showPasteInviteBox = false
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val cleanUser = principalUsernameInput.trim()
+                                        val cleanPass = principalPasswordInput.trim()
+                                        when {
+                                            cleanUser.isBlank() -> principalInputError = "Please enter your username."
+                                            cleanPass.isBlank() -> principalInputError = "Please enter your password."
+                                            cleanUser.equals("admin", ignoreCase = true) && cleanPass == "admin" -> {
+                                                principalInputError = null
+                                                onOpenDemoLogin()
                                             }
-                                        },
-                                        modifier = Modifier.fillMaxWidth().testTag("welcome_apply_credentials_button")
-                                    ) {
-                                        Text("Continue to Gmail Sign-In as Teacher")
-                                    }
+                                            else -> principalInputError = "Invalid username or password. Use 'Continue with Google as Principal' above."
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("principal_credentials_login_button"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Sign In as Principal")
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Returning Principals and invited Teachers are automatically signed into their school dashboard.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    UserRole.TEACHER -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = SkySoft.copy(alpha = 0.5f)),
+                            border = BorderStroke(1.dp, RoyalBlue.copy(alpha = 0.4f))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "Teacher Login (Given by Principal)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = NavyPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Enter the Teacher Username and Password created by your Principal, plus your name, then verify with Gmail.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = teacherUsernameInput,
+                                    onValueChange = {
+                                        teacherUsernameInput = it.removePrefix("@").take(40)
+                                        teacherInputError = null
+                                    },
+                                    label = { Text("Teacher Username (e.g. ali.science)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_username_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = teacherPasswordInput,
+                                    onValueChange = {
+                                        teacherPasswordInput = it.take(100)
+                                        teacherInputError = null
+                                    },
+                                    label = { Text("Teacher Password") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_password_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = teacherFullNameInput,
+                                    onValueChange = {
+                                        teacherFullNameInput = it.take(120)
+                                        teacherInputError = null
+                                    },
+                                    label = { Text("Your Full Name (e.g. Sir Ali)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_fullname_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = teacherPhoneInput,
+                                    onValueChange = { teacherPhoneInput = it.take(40) },
+                                    label = { Text("Phone Number (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_teacher_phone_input")
+                                )
+                                if (teacherInputError != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = teacherInputError!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        val cleanUser = teacherUsernameInput.trim().removePrefix("@").trim()
+                                        val cleanPass = teacherPasswordInput.trim()
+                                        val cleanName = teacherFullNameInput.trim()
+                                        when {
+                                            cleanUser.isBlank() -> teacherInputError = "Please enter your Teacher username."
+                                            cleanPass.isBlank() -> teacherInputError = "Please enter your Teacher password."
+                                            cleanName.isBlank() -> teacherInputError = "Please enter your full name."
+                                            else -> onApplyTeacherCredentials(cleanUser, cleanPass, cleanName, teacherPhoneInput.trim())
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("welcome_apply_credentials_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                                ) {
+                                    Text("Sign in with Gmail & Join as Teacher")
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { onContinueWithGoogle(UserRole.TEACHER) },
+                                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("welcome_google_button"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Returning Teacher? Continue with Google")
+                                }
+                            }
+                        }
+                    }
+
+                    UserRole.STUDENT -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = SkySoft.copy(alpha = 0.5f)),
+                            border = BorderStroke(1.dp, RoyalBlue.copy(alpha = 0.4f))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "Student School Login (Given by Principal)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = NavyPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Enter the Student Username and Password given by your Principal to open only your school.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = studentUsernameInput,
+                                    onValueChange = {
+                                        studentUsernameInput = it.removePrefix("@").take(40)
+                                        studentInputError = null
+                                    },
+                                    label = { Text("Student Username (e.g. beacon.students)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_student_username_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = studentPasswordInput,
+                                    onValueChange = {
+                                        studentPasswordInput = it.take(100)
+                                        studentInputError = null
+                                    },
+                                    label = { Text("Student Password") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_student_password_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = studentFullNameInput,
+                                    onValueChange = { studentFullNameInput = it.take(120) },
+                                    label = { Text("Your Name (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("welcome_student_fullname_input")
+                                )
+                                if (studentInputError != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = studentInputError!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        val cleanUser = studentUsernameInput.trim().removePrefix("@").trim()
+                                        val cleanPass = studentPasswordInput.trim()
+                                        when {
+                                            cleanUser.isBlank() -> studentInputError = "Please enter the Student username given by your Principal."
+                                            cleanPass.isBlank() -> studentInputError = "Please enter the Student password given by your Principal."
+                                            else -> onApplyStudentCredentials(cleanUser, cleanPass, studentFullNameInput.trim())
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("welcome_apply_student_credentials_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                                ) {
+                                    Text("Sign in with Gmail & Open School")
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { onContinueWithGoogle(UserRole.STUDENT) },
+                                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("welcome_google_button"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Already Joined? Continue with Google")
+                                }
+                            }
+                        }
+                    }
                 }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Returning Principals, Teachers, and Students automatically open their school dashboard.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -883,10 +981,6 @@ private fun TeacherOnboardingScreen(
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val stagedCreds = state.stagedTeacherCredentials
-    var joinMode by remember(stagedCreds) { mutableStateOf(if (stagedCreds != null) 1 else 0) }
-    var inviteCodeOrLink by remember(state.incomingTeacherInviteCode) {
-        mutableStateOf(state.incomingTeacherInviteCode.orEmpty())
-    }
     var teacherUsername by remember(stagedCreds) { mutableStateOf(stagedCreds?.username.orEmpty()) }
     var teacherPassword by remember(stagedCreds) { mutableStateOf(stagedCreds?.accessPassword.orEmpty()) }
     var teacherFullName by remember(state.user, stagedCreds) {
@@ -900,7 +994,7 @@ private fun TeacherOnboardingScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Join School as Teacher") },
+                title = { Text("Teacher School Login") },
                 actions = {
                     OnboardingTopBarAdminButton(onOpenAdminDashboard)
                     IconButton(onClick = viewModel::refreshContext) {
@@ -931,173 +1025,86 @@ private fun TeacherOnboardingScreen(
                     Spacer(Modifier.height(14.dp))
                 }
 
-                SectionCard(title = "Join School as Teacher") {
-                    TabRow(selectedTabIndex = joinMode) {
-                        Tab(
-                            selected = joinMode == 0,
-                            onClick = { joinMode = 0; localError = null },
-                            text = { Text("Join via Invite Link") }
-                        )
-                        Tab(
-                            selected = joinMode == 1,
-                            onClick = { joinMode = 1; localError = null },
-                            text = { Text("Join via Username & Password") }
+                SectionCard(title = "Join School with Teacher Username & Password") {
+                    Text(
+                        text = "Signed in as ${state.user?.email}. Enter the Teacher Username and Password created by your School Principal, plus your full name, to join your school.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = teacherUsername,
+                        onValueChange = {
+                            teacherUsername = it.removePrefix("@").take(40)
+                            localError = null
+                        },
+                        label = { Text("Teacher Username (e.g. ali.science)") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("teacher_username_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = teacherPassword,
+                        onValueChange = {
+                            teacherPassword = it.take(100)
+                            localError = null
+                        },
+                        label = { Text("Teacher Password") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth().testTag("teacher_password_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = teacherFullName,
+                        onValueChange = {
+                            teacherFullName = it.take(120)
+                            localError = null
+                        },
+                        label = { Text("Your Full Name (e.g. Sir Ali)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("teacher_credentials_fullname_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = teacherPhone,
+                        onValueChange = { teacherPhone = it.take(40) },
+                        label = { Text("Phone Number (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("teacher_credentials_phone_input")
+                    )
+                    if (localError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = localError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-
-                    if (joinMode == 0) {
-                        Text(
-                            text = "Signed in as ${state.user?.email}. Paste the WhatsApp invite link or invite code sent by your School Principal to join that school as a Teacher.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = inviteCodeOrLink,
-                            onValueChange = {
-                                inviteCodeOrLink = it
-                                localError = null
-                            },
-                            label = { Text("Invite Link or Code (e.g. TCH-XXXXXX)") },
-                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_invite_code_input")
-                        )
-                        val parsedCode = TeacherInviteLinks.extractInviteCode(inviteCodeOrLink)
-                        if (!parsedCode.isNullOrBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Detected Invite Code: $parsedCode",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = RoyalBlue
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = teacherFullName,
-                            onValueChange = { teacherFullName = it },
-                            label = { Text("Your Full Name (Optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_fullname_input")
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = teacherPhone,
-                            onValueChange = { teacherPhone = it },
-                            label = { Text("Phone Number (Optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_phone_input")
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = { viewModel.acceptTeacherInvitation(inviteCodeOrLink, teacherFullName, teacherPhone) },
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("accept_invite_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
-                        ) {
-                            Text("Join School as Teacher")
-                        }
-                    } else {
-                        Text(
-                            text = "Signed in as ${state.user?.email}. Enter the Username and Password generated by your School Principal, and confirm your full name to join as a Teacher.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = teacherUsername,
-                            onValueChange = {
-                                teacherUsername = it.removePrefix("@").take(40)
-                                localError = null
-                            },
-                            label = { Text("Teacher Username (e.g. ali.science)") },
-                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_username_input")
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = teacherPassword,
-                            onValueChange = {
-                                teacherPassword = it.take(100)
-                                localError = null
-                            },
-                            label = { Text("Password / Access Code") },
-                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_password_input")
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = teacherFullName,
-                            onValueChange = {
-                                teacherFullName = it.take(120)
-                                localError = null
-                            },
-                            label = { Text("Your Full Name (e.g. Sir Ali)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_credentials_fullname_input")
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = teacherPhone,
-                            onValueChange = { teacherPhone = it.take(40) },
-                            label = { Text("Phone Number (Optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("teacher_credentials_phone_input")
-                        )
-                        if (localError != null) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = localError!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = {
-                                val cleanUser = teacherUsername.trim().removePrefix("@").trim()
-                                val cleanPass = teacherPassword.trim()
-                                val cleanName = teacherFullName.trim()
-                                if (cleanUser.isBlank()) {
-                                    localError = "Please enter your teacher username."
-                                } else if (cleanPass.isBlank()) {
-                                    localError = "Please enter your password / access code."
-                                } else if (cleanName.isBlank()) {
-                                    localError = "Please enter your full name."
-                                } else {
-                                    viewModel.acceptTeacherByCredentials(cleanUser, cleanPass, cleanName, teacherPhone.trim())
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("accept_credentials_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
-                        ) {
-                            Text("Join School with Credentials")
-                        }
-                    }
-                }
-
-                if (state.pendingTeacherInvites.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    SectionCard(title = "Pending Invitations for Your Email") {
-                        state.pendingTeacherInvites.forEach { inv ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${inv.fullName} (${inv.schoolName})", style = MaterialTheme.typography.titleSmall)
-                                    Text("Code: ${inv.inviteCode}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                Button(onClick = { viewModel.acceptTeacherInvitation(inv.inviteCode) }) {
-                                    Text("Accept")
-                                }
+                    Button(
+                        onClick = {
+                            val cleanUser = teacherUsername.trim().removePrefix("@").trim()
+                            val cleanPass = teacherPassword.trim()
+                            val cleanName = teacherFullName.trim()
+                            if (cleanUser.isBlank()) {
+                                localError = "Please enter your teacher username."
+                            } else if (cleanPass.isBlank()) {
+                                localError = "Please enter your teacher password."
+                            } else if (cleanName.isBlank()) {
+                                localError = "Please enter your full name."
+                            } else {
+                                viewModel.acceptTeacherByCredentials(cleanUser, cleanPass, cleanName, teacherPhone.trim())
                             }
-                        }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("accept_credentials_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                    ) {
+                        Text("Join School as Teacher")
                     }
                 }
 
@@ -1107,7 +1114,7 @@ private fun TeacherOnboardingScreen(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Switch to Student or Principal Account Instead")
+                    Text("Switch to Student Login Instead")
                 }
                 Spacer(Modifier.height(10.dp))
                 TextButton(
@@ -1150,25 +1157,16 @@ private fun StudentConnectSchoolScreen(
 ) {
     val context = LocalContext.current
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    val pinnedIds = state.user?.pinnedSchoolIds?.ifEmpty { state.pinnedSchools.map { it.id } }
-        ?: state.pinnedSchools.map { it.id }
-    val defaultSchoolId = state.user?.activeSchoolId?.takeIf { activeId ->
-        state.pinnedSchools.any { it.id == activeId }
-    } ?: state.pinnedSchools.firstOrNull()?.id ?: state.activeSchool?.id
-
-    val filteredSchools = remember(state.searchedSchools, searchQuery) {
-        val needle = searchQuery.trim().lowercase()
-        if (needle.isBlank()) {
-            state.searchedSchools
-        } else {
-            state.searchedSchools.filter {
-                it.name.lowercase().contains(needle) ||
-                    it.schoolCode.lowercase().contains(needle) ||
-                    it.city.lowercase().contains(needle)
-            }
-        }
+    val stagedCreds = state.stagedStudentCredentials
+    var studentUsername by remember(stagedCreds) { mutableStateOf(stagedCreds?.username.orEmpty()) }
+    var studentPassword by remember(stagedCreds) { mutableStateOf(stagedCreds?.accessPassword.orEmpty()) }
+    var studentFullName by remember(state.user, stagedCreds) {
+        mutableStateOf(
+            stagedCreds?.fullName?.takeIf { it.isNotBlank() }
+                ?: state.user?.fullName?.takeIf { it.isNotBlank() && it != "School User" && it != "Student" }.orEmpty()
+        )
     }
+    var localError by remember { mutableStateOf<String?>(null) }
 
     if (state.activeSchool != null && state.isBrowsingSchools) {
         BackHandler { viewModel.returnToActiveStudentSchool() }
@@ -1177,7 +1175,7 @@ private fun StudentConnectSchoolScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Browse & Open Schools") },
+                title = { Text("Student School Login") },
                 navigationIcon = {
                     if (state.activeSchool != null && state.isBrowsingSchools) {
                         IconButton(
@@ -1194,7 +1192,7 @@ private fun StudentConnectSchoolScreen(
                 actions = {
                     OnboardingTopBarAdminButton(onOpenAdminDashboard)
                     IconButton(onClick = viewModel::refreshContext) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh schools")
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
                     }
                     IconButton(onClick = viewModel::logout) {
                         Icon(Icons.Rounded.Logout, contentDescription = "Logout")
@@ -1230,7 +1228,7 @@ private fun StudentConnectSchoolScreen(
                                 color = NavyPrimary
                             )
                             Text(
-                                text = "Pin up to 3 schools so your default school opens automatically next time.",
+                                text = "Enter the Student Username & Password provided by your School Principal to open your school.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1256,159 +1254,73 @@ private fun StudentConnectSchoolScreen(
                     Spacer(Modifier.height(14.dp))
                 }
 
-                SectionCard(title = "Pinned Schools (${state.pinnedSchools.size}/3)") {
-                    if (state.pinnedSchools.isEmpty()) {
-                        Text(
-                            text = "No schools pinned yet. Tap the Pin icon on any school below (up to 3) to save it here and auto-open it by default.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        state.pinnedSchools.forEach { pinnedSchool ->
-                            val isDefault = pinnedSchool.id == defaultSchoolId
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 5.dp)
-                                    .clickable { viewModel.enterPublicSchoolAsStudent(pinnedSchool) }
-                                    .testTag("pinned_school_card_${pinnedSchool.schoolCode}"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isDefault) SkySoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                ),
-                                border = if (isDefault) BorderStroke(1.5.dp, RoyalBlue) else null
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SchoolAvatar(pinnedSchool.logoUrl, pinnedSchool.name, size = 44.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = pinnedSchool.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = NavyPrimary,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            if (isDefault) {
-                                                Spacer(Modifier.width(6.dp))
-                                                StatusPill("Default", PresentGreen, PresentGreenBg)
-                                            }
-                                        }
-                                        Text(
-                                            text = "${pinnedSchool.city} • ID: ${pinnedSchool.schoolCode}",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.togglePinSchool(pinnedSchool) },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("unpin_school_${pinnedSchool.schoolCode}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PushPin,
-                                            contentDescription = "Unpin ${pinnedSchool.name}",
-                                            tint = RoyalBlue
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { viewModel.enterPublicSchoolAsStudent(pinnedSchool) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                                        modifier = Modifier.testTag("open_pinned_school_${pinnedSchool.schoolCode}")
-                                    ) {
-                                        Text("Open")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                SectionCard(title = "Search & Open Any Public School") {
+                SectionCard(title = "Enter School Student Credentials") {
                     Text(
-                        text = "No Principal approval is required! Search any public school below to open it immediately or pin it (max 3).",
+                        text = "Students cannot browse other schools. Only the school matching your Principal's Student Username & Password will open.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            label = { Text("School Name, City, or ID (BL-XXXXXX)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { viewModel.searchSchools(searchQuery) }),
-                            modifier = Modifier.weight(1f).testTag("student_school_search_input")
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        IconButton(
-                            onClick = { viewModel.searchSchools(searchQuery) },
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("student_school_search_button")
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search schools", tint = NavyPrimary)
-                        }
-                    }
                     Spacer(Modifier.height(12.dp))
-                    if (filteredSchools.isEmpty()) {
+                    OutlinedTextField(
+                        value = studentUsername,
+                        onValueChange = {
+                            studentUsername = it.removePrefix("@").take(40)
+                            localError = null
+                        },
+                        label = { Text("Student Username (e.g. beacon.students)") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("student_login_username_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = studentPassword,
+                        onValueChange = {
+                            studentPassword = it.take(100)
+                            localError = null
+                        },
+                        label = { Text("Student Password") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth().testTag("student_login_password_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = studentFullName,
+                        onValueChange = { studentFullName = it.take(120) },
+                        label = { Text("Your Name (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("student_login_fullname_input")
+                    )
+                    if (localError != null) {
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "No matching public schools found. Hidden schools only appear to their Principal and Teachers.",
+                            text = localError!!,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.error
                         )
-                    } else {
-                        filteredSchools.forEach { school ->
-                            val isPinned = pinnedIds.contains(school.id)
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp)
-                                    .clickable { viewModel.enterPublicSchoolAsStudent(school) }
-                                    .testTag("student_school_card_${school.schoolCode}"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = SkySoft.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SchoolAvatar(school.logoUrl, school.name, size = 48.dp)
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(school.name, style = MaterialTheme.typography.titleSmall, color = NavyPrimary)
-                                        Text(
-                                            text = "${school.city} • ${school.schoolType} • ID: ${school.schoolCode}",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.togglePinSchool(school) },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("pin_school_${school.schoolCode}")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                            contentDescription = if (isPinned) "Unpin ${school.name}" else "Pin ${school.name}",
-                                            tint = if (isPinned) RoyalBlue else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { viewModel.enterPublicSchoolAsStudent(school) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                                        modifier = Modifier.testTag("open_school_${school.schoolCode}")
-                                    ) {
-                                        Text("Open")
-                                    }
-                                }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            val cleanUser = studentUsername.trim().removePrefix("@").trim()
+                            val cleanPass = studentPassword.trim()
+                            when {
+                                cleanUser.isBlank() -> localError = "Please enter the Student username given by your Principal."
+                                cleanPass.isBlank() -> localError = "Please enter the Student password given by your Principal."
+                                else -> viewModel.enterSchoolAsStudentByCredentials(cleanUser, cleanPass, studentFullName.trim())
                             }
-                        }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("student_open_school_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                    ) {
+                        Text("Open My School")
                     }
                 }
 
@@ -1432,7 +1344,7 @@ private fun StudentConnectSchoolScreen(
             title = { Text("Delete Student Account?", color = AbsentRed) },
             text = {
                 Text(
-                    "This permanently deletes your Student profile, pinned schools, and school memberships from BL School Hub.",
+                    "This permanently deletes your Student profile and school memberships from BL School Hub.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },

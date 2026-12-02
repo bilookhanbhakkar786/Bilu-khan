@@ -19,6 +19,7 @@ import com.example.data.model.PrincipalInvitation
 import com.example.data.model.School
 import com.example.data.model.SchoolClass
 import com.example.data.model.StudentAccountRequest
+import com.example.data.model.StudentCredential
 import com.example.data.model.StudentRecord
 import com.example.data.model.TeacherAssignment
 import com.example.data.model.TeacherInvitation
@@ -55,6 +56,7 @@ data class HubUiState(
     val sections: List<ClassSection> = emptyList(),
     val teachers: List<TeacherProfile> = emptyList(),
     val teacherInvitations: List<TeacherInvitation> = emptyList(),
+    val studentCredentials: List<StudentCredential> = emptyList(),
     val principalInvitations: List<PrincipalInvitation> = emptyList(),
     val teacherRequests: List<TeacherJoinRequest> = emptyList(),
     val teacherAssignments: List<TeacherAssignment> = emptyList(),
@@ -70,7 +72,8 @@ data class HubUiState(
     val homework: List<HomeworkItem> = emptyList(),
     val classFees: List<ClassFeeDrive> = emptyList(),
     val notifications: List<AppNotification> = emptyList(),
-    val lastCreatedTeacherInvite: TeacherInvitation? = null
+    val lastCreatedTeacherInvite: TeacherInvitation? = null,
+    val lastSavedStudentCredential: StudentCredential? = null
 ) {
     val activeAcademicSession: AcademicSession?
         get() = sessions.find { it.id == selectedSessionId }
@@ -147,11 +150,29 @@ class HubViewModel(
     private val _uiState = MutableStateFlow(HubUiState())
     val uiState: StateFlow<HubUiState> = _uiState.asStateFlow()
 
+    val isDemoMode: Boolean
+        get() = _uiState.value.school?.id == com.example.data.demo.DemoSchoolData.DEMO_SCHOOL_ID ||
+                _uiState.value.currentUser?.id == com.example.data.demo.DemoSchoolData.DEMO_USER_ID
+
     fun clearFeedback() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
     }
 
     fun loadWorkspace(school: School, user: UserProfile, role: UserRole) {
+        if (school.id == com.example.data.demo.DemoSchoolData.DEMO_SCHOOL_ID || user.id == com.example.data.demo.DemoSchoolData.DEMO_USER_ID) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    school = school,
+                    currentUser = user,
+                    role = role,
+                    errorMessage = null
+                )
+            }
+            applyBundle(com.example.data.demo.DemoSchoolData.getBundle())
+            return
+        }
+
         _uiState.update {
             it.copy(
                 isLoading = true,
@@ -171,6 +192,10 @@ class HubViewModel(
     }
 
     fun refreshWorkspace() {
+        if (isDemoMode) {
+            applyBundle(com.example.data.demo.DemoSchoolData.getBundle())
+            return
+        }
         val s = _uiState.value.school ?: return
         val u = _uiState.value.currentUser ?: return
         _uiState.update { it.copy(isRefreshing = true) }
@@ -200,6 +225,7 @@ class HubViewModel(
                 sections = bundle.sections,
                 teachers = bundle.teachers,
                 teacherInvitations = bundle.teacherInvitations,
+                studentCredentials = bundle.studentCredentials,
                 principalInvitations = bundle.principalInvitations,
                 teacherRequests = bundle.teacherRequests,
                 teacherAssignments = bundle.teacherAssignments,
@@ -222,10 +248,113 @@ class HubViewModel(
         _uiState.update { it.copy(lastCreatedTeacherInvite = null) }
     }
 
+    fun clearLastSavedStudentCredential() {
+        _uiState.update { it.copy(lastSavedStudentCredential = null) }
+    }
+
+    fun saveStudentCredential(
+        existingUsernameLower: String?,
+        username: String,
+        accessPassword: String
+    ) {
+        val schoolId = _uiState.value.school?.id ?: return
+        val ownerId = _uiState.value.school?.ownerId ?: _uiState.value.currentUser?.id ?: return
+        if (_uiState.value.role != UserRole.PRINCIPAL) {
+            _uiState.update { it.copy(errorMessage = "Only the Principal can manage Student Login credentials.") }
+            return
+        }
+        val cleanUser = username.trim().removePrefix("@").trim()
+        val cleanPass = accessPassword.trim()
+        if (cleanUser.length < 3 || cleanUser.length > 40) {
+            _uiState.update { it.copy(errorMessage = "Student username must be 3–40 characters.") }
+            return
+        }
+        if (cleanPass.length < 4 || cleanPass.length > 100) {
+            _uiState.update { it.copy(errorMessage = "Student password must be 4–100 characters.") }
+            return
+        }
+        if (isDemoMode) {
+            val saved = com.example.data.demo.DemoSchoolData.saveStudentCredential(
+                existingUsernameLower = existingUsernameLower,
+                newUsername = cleanUser,
+                accessPassword = cleanPass
+            )
+            _uiState.update {
+                it.copy(
+                    lastSavedStudentCredential = saved,
+                    successMessage = "Student credentials ready (@${saved.username}). Share these with your students!"
+                )
+            }
+            refreshWorkspace()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.saveStudentCredential(
+                schoolId = schoolId,
+                ownerId = ownerId,
+                existingUsernameLower = existingUsernameLower,
+                newUsername = cleanUser,
+                accessPassword = cleanPass
+            ).onSuccess { saved ->
+                _uiState.update {
+                    it.copy(
+                        lastSavedStudentCredential = saved,
+                        successMessage = "Student credentials saved (@${saved.username})! Share them with your students."
+                    )
+                }
+                refreshWorkspace()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun deleteStudentCredential(usernameLower: String) {
+        val schoolId = _uiState.value.school?.id ?: return
+        if (_uiState.value.role != UserRole.PRINCIPAL) return
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.deleteStudentCredential(usernameLower)
+            _uiState.update { it.copy(successMessage = "Removed student login credentials (@$usernameLower).") }
+            refreshWorkspace()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.deleteStudentCredential(schoolId, usernameLower)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            lastSavedStudentCredential = null,
+                            successMessage = "Removed student login credentials (@$usernameLower)."
+                        )
+                    }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
     fun toggleSchoolVisibility(makePublic: Boolean) {
         val schoolId = _uiState.value.school?.id ?: return
         if (_uiState.value.role != UserRole.PRINCIPAL) {
             _uiState.update { it.copy(errorMessage = "Only the Principal can hide or unhide the school.") }
+            return
+        }
+        if (isDemoMode) {
+            val updated = com.example.data.demo.DemoSchoolData.toggleSchoolVisibility(makePublic)
+            _uiState.update {
+                it.copy(
+                    school = updated,
+                    successMessage = if (makePublic) {
+                        "School is now Visible to all Students."
+                    } else {
+                        "School is now Hidden — only you and your Teachers can see it."
+                    }
+                )
+            }
             return
         }
         viewModelScope.launch {
@@ -260,6 +389,17 @@ class HubViewModel(
             _uiState.update { it.copy(errorMessage = "Session name is required (e.g., 2026-2027).") }
             return
         }
+        if (isDemoMode) {
+            val created = com.example.data.demo.DemoSchoolData.addAcademicSession(name, startDate.orEmpty(), endDate.orEmpty(), makeCurrent)
+            _uiState.update {
+                it.copy(
+                    selectedSessionId = created.id,
+                    successMessage = "Academic session ${created.name} created."
+                )
+            }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.createAcademicSession(schoolId, name, startDate, endDate, makeCurrent)
@@ -278,6 +418,10 @@ class HubViewModel(
 
     fun setCurrentAcademicSession(sessionId: String) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            _uiState.update { it.copy(selectedSessionId = sessionId, successMessage = "Current academic session updated.") }
+            return
+        }
         viewModelScope.launch {
             repository.setCurrentSession(schoolId, sessionId)
                 .onSuccess {
@@ -300,6 +444,12 @@ class HubViewModel(
             _uiState.update { it.copy(errorMessage = "Class name and Section are required.") }
             return
         }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.addClassWithSection(sessionId, className, sectionName, description)
+            _uiState.update { it.copy(successMessage = "Class $className - Section $sectionName ready.") }
+            refreshWorkspace()
+            return
+        }
         val existingClass = _uiState.value.classes.find {
             it.sessionId == sessionId && it.name.equals(className.trim(), ignoreCase = true)
         }
@@ -318,6 +468,17 @@ class HubViewModel(
 
     fun updateSectionSettings(sectionId: String, name: String, description: String, classTeacherId: String?) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            _uiState.update { state ->
+                state.copy(
+                    sections = state.sections.map { sec ->
+                        if (sec.id == sectionId) sec.copy(name = name.trim(), description = description.trim(), classTeacherId = classTeacherId) else sec
+                    },
+                    successMessage = "Section updated."
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.updateSection(schoolId, sectionId, name, description, classTeacherId)
@@ -334,6 +495,17 @@ class HubViewModel(
         val clean = lectureName.trim()
         if (clean.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Enter a lecture slot name.") }
+            return
+        }
+        if (isDemoMode) {
+            _uiState.update { state ->
+                state.copy(
+                    sections = state.sections.map { sec ->
+                        if (sec.id == sectionId) sec.copy(customLectures = (sec.customLectures + clean).distinct()) else sec
+                    },
+                    successMessage = "Added lecture slot: $clean"
+                )
+            }
             return
         }
         viewModelScope.launch {
@@ -380,6 +552,20 @@ class HubViewModel(
         }
         if (establishedYear != null && establishedYear !in 1800..2100) {
             _uiState.update { it.copy(errorMessage = "Established year must be between 1800 and 2100.") }
+            return
+        }
+        if (isDemoMode) {
+            val updated = com.example.data.demo.DemoSchoolData.updateSchoolProfile(
+                name = name,
+                schoolType = schoolType,
+                address = address,
+                city = city,
+                phone = contactNumber,
+                email = email,
+                desc = description,
+                year = establishedYear
+            )
+            _uiState.update { it.copy(isLoading = false, school = updated, successMessage = "School profile updated.") }
             return
         }
         viewModelScope.launch {
@@ -502,6 +688,23 @@ class HubViewModel(
             _uiState.update { it.copy(errorMessage = "Student Name, Father's Name, and Roll Number are required.") }
             return
         }
+        if (isDemoMode) {
+            val saved = com.example.data.demo.DemoSchoolData.saveStudent(
+                existingId = existingStudent?.id,
+                sessionId = sessionId,
+                classId = classId,
+                sectionId = sectionId,
+                rollNumber = rollNumber,
+                fullName = fullName,
+                fatherName = fatherName,
+                parentContact = parentContact,
+                address = address,
+                gender = gender
+            )
+            _uiState.update { it.copy(isLoading = false, successMessage = "Saved student ${saved.fullName} (Roll #${saved.rollNumber}).") }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             var avatarUrl = existingStudent?.avatarUrl
@@ -536,6 +739,12 @@ class HubViewModel(
 
     fun deleteStudent(studentId: String) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.deleteStudent(studentId)
+            _uiState.update { it.copy(successMessage = "Student removed.") }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             repository.deleteStudent(schoolId, studentId)
                 .onSuccess {
@@ -631,6 +840,17 @@ class HubViewModel(
     fun inviteTeacher(fullName: String, email: String, phone: String, permissions: TeacherPermissions) {
         val schoolId = _uiState.value.school?.id ?: return
         val uid = _uiState.value.currentUser?.id ?: return
+        if (isDemoMode) {
+            val inv = com.example.data.demo.DemoSchoolData.inviteTeacher(fullName, email, phone, permissions)
+            _uiState.update {
+                it.copy(
+                    lastCreatedTeacherInvite = inv,
+                    successMessage = "Teacher login credentials ready!"
+                )
+            }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.inviteTeacher(schoolId, uid, fullName, email, phone, permissions)
@@ -638,7 +858,7 @@ class HubViewModel(
                     _uiState.update {
                         it.copy(
                             lastCreatedTeacherInvite = inv,
-                            successMessage = "Teacher invite link ready! Share it on WhatsApp or any app."
+                            successMessage = "Teacher login credentials ready!"
                         )
                     }
                     refreshWorkspace()
@@ -657,6 +877,17 @@ class HubViewModel(
     ) {
         val schoolId = _uiState.value.school?.id ?: return
         val uid = _uiState.value.currentUser?.id ?: return
+        if (isDemoMode) {
+            val inv = com.example.data.demo.DemoSchoolData.inviteTeacherWithCredentials(fullName, email, phone, username, accessPassword, permissions)
+            _uiState.update {
+                it.copy(
+                    lastCreatedTeacherInvite = inv,
+                    successMessage = "Teacher credentials generated! Username: ${inv.username}, Password: ${inv.accessPassword}."
+                )
+            }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.inviteTeacherWithCredentials(schoolId, uid, fullName, email, phone, username, accessPassword, permissions)
@@ -710,6 +941,21 @@ class HubViewModel(
         val user = _uiState.value.currentUser ?: return
         if (statusByStudentId.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "No students in this section to record attendance.") }
+            return
+        }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.saveAttendance(
+                existingSessionId = existingSessionId,
+                sessionId = section.sessionId,
+                classId = section.classId,
+                sectionId = section.id,
+                date = attendanceDate,
+                subject = subject,
+                slot = sessionSlot,
+                statusByStudentId = statusByStudentId.mapValues { it.value.dbValue }
+            )
+            _uiState.update { it.copy(isLoading = false, successMessage = "Attendance saved for $subject ($sessionSlot).") }
+            refreshWorkspace()
             return
         }
         val existingRecords = if (existingSessionId != null) {
@@ -769,6 +1015,22 @@ class HubViewModel(
             _uiState.update { it.copy(errorMessage = "Enter valid test name, subject, and total marks.") }
             return
         }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.createTest(
+                sessionId = section.sessionId,
+                classId = section.classId,
+                sectionId = section.id,
+                name = name,
+                subject = subject,
+                testDate = testDate,
+                totalMarks = totalMarks,
+                passingMarks = passingMarks,
+                description = description
+            )
+            _uiState.update { it.copy(isLoading = false, successMessage = "Test '$name' created. Enter student marks now.") }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.createTest(
@@ -784,6 +1046,12 @@ class HubViewModel(
     fun saveTestMarks(test: TestExam, marksByStudentId: Map<String, Double>) {
         val uid = _uiState.value.currentUser?.id ?: return
         val linkedUsers = _uiState.value.students.associate { it.id to it.linkedUserId }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.saveTestResults(test, marksByStudentId)
+            _uiState.update { it.copy(isLoading = false, successMessage = "Marks saved and grades/ranks calculated.") }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.saveTestResults(test, marksByStudentId, uid, linkedUsers)
@@ -801,6 +1069,15 @@ class HubViewModel(
     fun publishTestResults(test: TestExam) {
         val uid = _uiState.value.currentUser?.id ?: return
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            _uiState.update { state ->
+                state.copy(
+                    tests = state.tests.map { if (it.id == test.id) it.copy(status = "published") else it },
+                    successMessage = "${test.name} published to students!"
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.updateTestStatus(schoolId, test.id, "published", uid)
@@ -836,6 +1113,12 @@ class HubViewModel(
         val user = _uiState.value.currentUser ?: return
         if (title.isBlank() || body.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Title and content are required.") }
+            return
+        }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.createAnnouncement(title, body, category)
+            _uiState.update { it.copy(isLoading = false, successMessage = "Post published!") }
+            refreshWorkspace()
             return
         }
         viewModelScope.launch {
@@ -884,6 +1167,12 @@ class HubViewModel(
 
     fun deleteAnnouncement(id: String) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            _uiState.update { state ->
+                state.copy(announcements = state.announcements.filterNot { it.id == id }, successMessage = "Post deleted.")
+            }
+            return
+        }
         viewModelScope.launch {
             repository.deleteAnnouncement(schoolId, id)
                 .onSuccess {
@@ -897,6 +1186,17 @@ class HubViewModel(
     fun toggleAnnouncementLike(announcementId: String) {
         val schoolId = _uiState.value.school?.id ?: return
         val uid = _uiState.value.currentUser?.id ?: return
+        if (isDemoMode) {
+            val newCount = com.example.data.demo.DemoSchoolData.toggleLike(announcementId)
+            _uiState.update { state ->
+                state.copy(
+                    announcements = state.announcements.map {
+                        if (it.id == announcementId) it.copy(likesCount = newCount) else it
+                    }
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             repository.toggleLike(schoolId, announcementId, uid)
                 .onSuccess { newCount ->
@@ -957,6 +1257,21 @@ class HubViewModel(
             _uiState.update { it.copy(errorMessage = "Subject, Start Time, and End Time are required.") }
             return
         }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.createTimetableSlot(
+                sessionId = section.sessionId,
+                sectionId = section.id,
+                dayOfWeek = dayOfWeek,
+                subject = subject,
+                startTime = startTime,
+                endTime = endTime,
+                teacherName = teacherName,
+                roomNumber = roomNumber
+            )
+            _uiState.update { it.copy(successMessage = "Timetable slot added.") }
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             repository.createTimetableSlot(
                 schoolId = schoolId,
@@ -977,6 +1292,11 @@ class HubViewModel(
 
     fun deleteTimetableSlot(id: String) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.deleteTimetableSlot(id)
+            refreshWorkspace()
+            return
+        }
         viewModelScope.launch {
             repository.deleteTimetableSlot(schoolId, id).onSuccess { refreshWorkspace() }
         }
@@ -994,6 +1314,19 @@ class HubViewModel(
         val user = _uiState.value.currentUser ?: return
         if (subject.isBlank() || title.isBlank() || instructions.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Subject, title, and instructions are required.") }
+            return
+        }
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.createHomework(
+                sessionId = section.sessionId,
+                sectionId = section.id,
+                subject = subject,
+                title = title,
+                instructions = instructions,
+                dueDate = dueDate.ifBlank { AcademicCalculators.plusDaysDisplayDate(1) }
+            )
+            _uiState.update { it.copy(isLoading = false, successMessage = "Homework assigned!") }
+            refreshWorkspace()
             return
         }
         viewModelScope.launch {
@@ -1171,6 +1504,18 @@ class HubViewModel(
         }
     }
 
+    fun deleteHomework(id: String) {
+        if (isDemoMode) {
+            com.example.data.demo.DemoSchoolData.deleteHomework(id)
+            refreshWorkspace()
+            return
+        }
+        val schoolId = _uiState.value.school?.id ?: return
+        viewModelScope.launch {
+            repository.deleteHomework(schoolId, id).onSuccess { refreshWorkspace() }
+        }
+    }
+
     fun saveClassFeeDrive(
         existingFeeId: String?,
         section: ClassSection,
@@ -1186,6 +1531,36 @@ class HubViewModel(
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Please write fee detail (e.g. Annual Function, Monthly Fee).") }
+            return
+        }
+        if (isDemoMode) {
+            val saved = com.example.data.demo.DemoSchoolData.saveClassFeeDrive(
+                existingFeeId = existingFeeId,
+                sessionId = section.sessionId,
+                classId = section.classId,
+                sectionId = section.id,
+                title = cleanTitle,
+                description = description,
+                amountText = amountText,
+                feeDate = feeDate.ifBlank { AcademicCalculators.todayDisplayDate() }
+            )
+            _uiState.update { state ->
+                val updatedList = if (state.classFees.any { it.id == saved.id }) {
+                    state.classFees.map { if (it.id == saved.id) saved else it }
+                } else {
+                    listOf(saved) + state.classFees
+                }
+                state.copy(
+                    isLoading = false,
+                    classFees = updatedList,
+                    successMessage = if (existingFeeId == null) {
+                        "Fee '${saved.title}' saved! Now mark students Paid or Unpaid below."
+                    } else {
+                        "Updated fee '${saved.title}'."
+                    }
+                )
+            }
+            onSaved(saved)
             return
         }
         viewModelScope.launch {
@@ -1251,6 +1626,18 @@ class HubViewModel(
             )
         }
 
+        if (isDemoMode) {
+            val updated = com.example.data.demo.DemoSchoolData.toggleFeePaid(feeId, studentId, markPaid)
+            if (updated != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        classFees = state.classFees.map { if (it.id == updated.id) updated else it }
+                    )
+                }
+            }
+            return
+        }
+
         viewModelScope.launch {
             repository.toggleStudentFeePaidStatus(
                 schoolId = schoolId,
@@ -1277,6 +1664,16 @@ class HubViewModel(
 
     fun deleteClassFeeDrive(feeId: String) {
         val schoolId = _uiState.value.school?.id ?: return
+        if (isDemoMode) {
+            _uiState.update { state ->
+                state.copy(
+                    isLoading = false,
+                    classFees = state.classFees.filterNot { it.id == feeId },
+                    successMessage = "Fee record deleted."
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.deleteClassFeeDrive(schoolId, feeId)

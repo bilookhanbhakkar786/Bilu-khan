@@ -34,8 +34,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,43 +87,31 @@ fun TeachersAndApprovalsScreen(
     val schoolName = state.school?.name ?: "BL School Hub"
     val schoolCode = state.school?.schoolCode.orEmpty()
 
-    fun shareInvite(inv: TeacherInvitation) {
-        val shareText = if (inv.authType == "credentials" || !inv.username.isNullOrBlank()) {
-            TeacherInviteLinks.buildCredentialShareMessage(
-                schoolName,
-                schoolCode,
-                inv.username.orEmpty(),
-                inv.accessPassword.orEmpty().ifBlank { inv.inviteCode }
-            )
-        } else {
-            TeacherInviteLinks.buildShareMessage(schoolName, schoolCode, inv.inviteCode)
-        }
+    fun shareCredentials(inv: TeacherInvitation) {
+        val shareText = TeacherInviteLinks.buildCredentialShareMessage(
+            schoolName,
+            schoolCode,
+            inv.username.orEmpty().ifBlank { inv.inviteCode },
+            inv.accessPassword.orEmpty().ifBlank { inv.inviteCode }
+        )
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, if (inv.authType == "credentials") "Teacher Credentials — $schoolName" else "Teacher Invite — $schoolName")
+            putExtra(Intent.EXTRA_SUBJECT, "Teacher Login Credentials — $schoolName")
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
         context.startActivity(Intent.createChooser(shareIntent, "Share Teacher Credentials"))
     }
 
-    fun copyInvite(inv: TeacherInvitation) {
-        val isCred = inv.authType == "credentials" || !inv.username.isNullOrBlank()
-        val shareText = if (isCred) {
-            TeacherInviteLinks.buildCredentialShareMessage(
-                schoolName,
-                schoolCode,
-                inv.username.orEmpty(),
-                inv.accessPassword.orEmpty().ifBlank { inv.inviteCode }
-            )
-        } else {
-            TeacherInviteLinks.buildShareMessage(schoolName, schoolCode, inv.inviteCode)
-        }
+    fun copyCredentials(inv: TeacherInvitation) {
+        val usernameVal = inv.username.orEmpty().ifBlank { inv.inviteCode }
+        val shareText = TeacherInviteLinks.buildCredentialShareMessage(
+            schoolName,
+            schoolCode,
+            usernameVal,
+            inv.accessPassword.orEmpty().ifBlank { inv.inviteCode }
+        )
         clipboard.setText(AnnotatedString(shareText))
-        copiedNotice = if (isCred) {
-            "Teacher credentials copied (${inv.username})! Paste it on WhatsApp or any messaging app."
-        } else {
-            "Invite link copied (${inv.inviteCode})! Paste it on WhatsApp or any messaging app."
-        }
+        copiedNotice = "Teacher credentials copied ($usernameVal)! Paste it on WhatsApp or any messaging app."
     }
 
     Column(
@@ -147,7 +133,7 @@ fun TeachersAndApprovalsScreen(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Add Teacher (Generate Username or Link)")
+                Text("Add Teacher (Username & Password)")
             }
 
             if (copiedNotice != null) {
@@ -169,76 +155,39 @@ fun TeachersAndApprovalsScreen(
             val createdInvite = state.lastCreatedTeacherInvite
             if (createdInvite != null) {
                 Spacer(Modifier.height(12.dp))
-                val isCred = createdInvite.authType == "credentials" || !createdInvite.username.isNullOrBlank()
                 SectionCard(
-                    title = if (isCred) "Teacher Login Credentials Ready" else "Shareable Teacher Invite Link Ready",
+                    title = "Teacher Login Credentials Ready",
                     trailing = {
                         TextButton(onClick = { viewModel.clearLastCreatedTeacherInvite() }) {
                             Text("Dismiss")
                         }
                     }
                 ) {
-                    if (isCred) {
-                        Text(
-                            text = "Share these login credentials with your teacher. When they open BL School Hub and tap 'Join as Teacher' > 'Join via Username & Password', they can enter these details and specify their name to join $schoolName.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Surface(
-                            color = SkySoft,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    text = "Username: ${createdInvite.username}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = NavyPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "Password / Code: ${createdInvite.accessPassword}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = RoyalBlue,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "Backup Invite Code: ${createdInvite.inviteCode}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    } else {
-                        val appInviteLink = TeacherInviteLinks.buildAppDeepLink(createdInvite.inviteCode)
-                        Text(
-                            text = "Send this invite on WhatsApp or any messaging platform. Tapping the app link opens BL School Hub directly so the teacher can sign in with Gmail and join $schoolName.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Surface(
-                            color = SkySoft,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = appInviteLink,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NavyPrimary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "Invite Code: ${createdInvite.inviteCode}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = RoyalBlue
-                                )
-                            }
+                    Text(
+                        text = "Give this Teacher Username and Password to your teacher. When they select Teacher in BL School Hub, they sign in with these credentials and Gmail to join $schoolName.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        color = SkySoft,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Username: ${createdInvite.username.orEmpty().ifBlank { createdInvite.inviteCode }}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NavyPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Password: ${createdInvite.accessPassword.orEmpty().ifBlank { createdInvite.inviteCode }}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = RoyalBlue,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -247,7 +196,7 @@ fun TeachersAndApprovalsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { shareInvite(createdInvite) },
+                            onClick = { shareCredentials(createdInvite) },
                             modifier = Modifier.weight(1f).testTag("share_teacher_invite_whatsapp")
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null)
@@ -255,38 +204,31 @@ fun TeachersAndApprovalsScreen(
                             Text("Share on WhatsApp / Apps")
                         }
                         OutlinedButton(
-                            onClick = { copyInvite(createdInvite) },
+                            onClick = { copyCredentials(createdInvite) },
                             modifier = Modifier.testTag("copy_teacher_invite_link")
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isCred) "Copy Credentials" else "Copy Link")
+                            Text("Copy Credentials")
                         }
                     }
                 }
             }
 
             Spacer(Modifier.height(14.dp))
-            val visibleInvitations = state.teacherInvitations.filter { it.status == "pending" || it.status == "accepted" }
+            val visibleInvitations = state.teacherInvitations.filter {
+                (it.status == "pending" || it.status == "accepted") &&
+                    (it.authType == "credentials" || !it.username.isNullOrBlank())
+            }
             if (visibleInvitations.isNotEmpty()) {
-                SectionCard(title = "Teacher Invitations & Credentials (${visibleInvitations.size})") {
+                SectionCard(title = "Teacher Login Credentials (${visibleInvitations.size})") {
                     visibleInvitations.forEach { inv ->
                         val isPending = inv.status == "pending"
-                        val isCred = inv.authType == "credentials" || !inv.username.isNullOrBlank()
                         val displayName = when {
-                            isCred && inv.fullName.isNotBlank() && !inv.fullName.startsWith("Teacher (") -> "${inv.fullName} (@${inv.username})"
-                            isCred -> "Teacher: @${inv.username}"
-                            inv.fullName.isNotBlank() -> inv.fullName
-                            else -> "Open Teacher Invite"
+                            inv.fullName.isNotBlank() && !inv.fullName.startsWith("Teacher (") -> "${inv.fullName} (@${inv.username})"
+                            else -> "Teacher: @${inv.username}"
                         }
-                        val subtitleParts = if (isCred) {
-                            "Username: ${inv.username} • Password: ${inv.accessPassword ?: inv.inviteCode}"
-                        } else {
-                            listOfNotNull(
-                                inv.email.takeIf { it.isNotBlank() },
-                                "Code: ${inv.inviteCode}"
-                            ).joinToString(" • ")
-                        }
+                        val subtitleParts = "Username: ${inv.username} • Password: ${inv.accessPassword ?: inv.inviteCode}"
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -298,29 +240,29 @@ fun TeachersAndApprovalsScreen(
                                 Text(subtitleParts, style = MaterialTheme.typography.bodySmall)
                             }
                             StatusPill(
-                                label = if (isPending) "PENDING" else "JOINED",
+                                label = if (isPending) "READY" else "JOINED",
                                 textColor = if (isPending) WarningAmber else PresentGreen,
                                 backgroundColor = if (isPending) WarningAmberBg else PresentGreenBg
                             )
                             if (isPending) {
                                 IconButton(
-                                    onClick = { shareInvite(inv) },
+                                    onClick = { shareCredentials(inv) },
                                     modifier = Modifier.testTag("share_invite_${inv.inviteCode}")
                                 ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = "Share Invite", tint = RoyalBlue)
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share Credentials", tint = RoyalBlue)
                                 }
                                 IconButton(
-                                    onClick = { copyInvite(inv) },
+                                    onClick = { copyCredentials(inv) },
                                     modifier = Modifier.testTag("copy_invite_${inv.inviteCode}")
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Details", tint = NavyPrimary)
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Credentials", tint = NavyPrimary)
                                 }
                             }
                             IconButton(
                                 onClick = { deletingInvite = inv },
                                 modifier = Modifier.testTag("delete_teacher_invite_${inv.inviteCode}")
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete Teacher Invite", tint = AbsentRed)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete Teacher Credentials", tint = AbsentRed)
                             }
                         }
                     }
@@ -339,7 +281,7 @@ fun TeachersAndApprovalsScreen(
                 EmptyStateCard(
                     icon = Icons.Rounded.Badge,
                     title = "No teachers joined yet",
-                    description = "Tap 'Add Teacher (Generate Username or Link)' above to create login credentials or an invite link for your teachers."
+                    description = "Tap 'Add Teacher (Username & Password)' above to create login credentials for your teachers."
                 )
             } else {
                 state.teachers.forEach { teacher ->
@@ -400,13 +342,9 @@ fun TeachersAndApprovalsScreen(
     }
 
     if (showInviteDialog) {
-        InviteTeacherDialog(
+        CreateTeacherCredentialsDialog(
             onDismiss = { showInviteDialog = false },
-            onInviteLink = { name, email, phone, perms ->
-                viewModel.inviteTeacher(name, email, phone, perms)
-                showInviteDialog = false
-            },
-            onInviteCredentials = { name, email, phone, username, password, perms ->
+            onCreateCredentials = { name, email, phone, username, password, perms ->
                 viewModel.inviteTeacherWithCredentials(name, email, phone, username, password, perms)
                 showInviteDialog = false
             }
@@ -463,13 +401,13 @@ fun TeachersAndApprovalsScreen(
         val inv = deletingInvite!!
         AlertDialog(
             onDismissRequest = { deletingInvite = null },
-            title = { Text("Delete Invitation?") },
+            title = { Text("Delete Teacher Credentials?") },
             text = {
                 Text(
                     if (inv.status == "accepted") {
-                        "This invitation for ${inv.fullName} (${inv.inviteCode}) was already accepted. Deleting it will also remove that teacher's profile and revoke their school access."
+                        "These credentials for ${inv.fullName} (@${inv.username}) were already used to join. Deleting them will also remove that teacher's profile and revoke their school access."
                     } else {
-                        "Delete pending invitation ${inv.inviteCode}?"
+                        "Delete teacher login credentials for @${inv.username}?"
                     }
                 )
             },
@@ -490,12 +428,10 @@ fun TeachersAndApprovalsScreen(
 }
 
 @Composable
-private fun InviteTeacherDialog(
+private fun CreateTeacherCredentialsDialog(
     onDismiss: () -> Unit,
-    onInviteLink: (String, String, String, TeacherPermissions) -> Unit,
-    onInviteCredentials: (String, String, String, String, String, TeacherPermissions) -> Unit
+    onCreateCredentials: (String, String, String, String, String, TeacherPermissions) -> Unit
 ) {
-    var mode by remember { mutableStateOf(0) } // 0 = Username & Code, 1 = Invite Link
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -506,85 +442,64 @@ private fun InviteTeacherDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add / Invite Teacher") },
+        title = { Text("Create Teacher Username & Password") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                TabRow(selectedTabIndex = mode) {
-                    Tab(
-                        selected = mode == 0,
-                        onClick = { mode = 0; validationError = null },
-                        text = { Text("Username & Code") }
-                    )
-                    Tab(
-                        selected = mode == 1,
-                        onClick = { mode = 1; validationError = null },
-                        text = { Text("Invite Link") }
-                    )
-                }
+                Text(
+                    text = "Create a dedicated Teacher Username and Password. Teachers cannot create accounts on their own — they sign in using only the credentials you provide.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(10.dp))
-                if (mode == 0) {
-                    Text(
-                        text = "Generate a Username and Password/Code for the teacher. When they open the app and tap 'Join as Teacher', they can enter these credentials and specify their name to join.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = {
+                            username = it.filter { c -> c.isLetterOrDigit() || c == '.' || c == '_' || c == '-' }.take(40)
+                            validationError = null
+                        },
+                        label = { Text("Teacher Username (e.g. ali.science)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("dialog_teacher_username_input")
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = { username = "teacher.${(100..999).random()}" }
                     ) {
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = {
-                                username = it.filter { c -> c.isLetterOrDigit() || c == '.' || c == '_' || c == '-' }.take(40)
-                                validationError = null
-                            },
-                            label = { Text("Teacher Username (e.g. ali.science)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("dialog_teacher_username_input")
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        OutlinedButton(
-                            onClick = { username = "teacher.${(100..999).random()}" }
-                        ) {
-                            Text("New")
-                        }
+                        Text("New")
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it.take(100)
-                                validationError = null
-                            },
-                            label = { Text("Password / Code") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("dialog_teacher_password_input")
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        OutlinedButton(
-                            onClick = { password = "Pass${(1000..9999).random()}" }
-                        ) {
-                            Text("New")
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Create an open shareable invite link for WhatsApp or any platform. Tapping the link opens BL School Hub directly.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it.take(100)
+                            validationError = null
+                        },
+                        label = { Text("Teacher Password") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("dialog_teacher_password_input")
                     )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = { password = "Pass${(1000..9999).random()}" }
+                    ) {
+                        Text("New")
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(120) },
-                    label = { Text(if (mode == 0) "Teacher Full Name (Optional)" else "Teacher Name (Optional)") },
+                    label = { Text("Teacher Full Name (Optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("dialog_teacher_name_input")
                 )
@@ -621,33 +536,29 @@ private fun InviteTeacherDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (mode == 0) {
-                        val cleanUser = username.trim().removePrefix("@").trim().lowercase()
-                        val cleanPass = password.trim()
-                        if (cleanUser.length < 3) {
-                            validationError = "Username must be at least 3 characters."
-                            return@Button
-                        }
-                        if (cleanUser.length > 40) {
-                            validationError = "Username must be 40 characters or fewer."
-                            return@Button
-                        }
-                        if (cleanPass.length < 4) {
-                            validationError = "Password / Code must be at least 4 characters."
-                            return@Button
-                        }
-                        if (cleanPass.length > 100) {
-                            validationError = "Password / Code must be 100 characters or fewer."
-                            return@Button
-                        }
-                        onInviteCredentials(name.trim(), email.trim(), phone.trim(), cleanUser, cleanPass, perms)
-                    } else {
-                        onInviteLink(name.trim(), email.trim(), phone.trim(), perms)
+                    val cleanUser = username.trim().removePrefix("@").trim().lowercase()
+                    val cleanPass = password.trim()
+                    if (cleanUser.length < 3) {
+                        validationError = "Username must be at least 3 characters."
+                        return@Button
                     }
+                    if (cleanUser.length > 40) {
+                        validationError = "Username must be 40 characters or fewer."
+                        return@Button
+                    }
+                    if (cleanPass.length < 4) {
+                        validationError = "Password must be at least 4 characters."
+                        return@Button
+                    }
+                    if (cleanPass.length > 100) {
+                        validationError = "Password must be 100 characters or fewer."
+                        return@Button
+                    }
+                    onCreateCredentials(name.trim(), email.trim(), phone.trim(), cleanUser, cleanPass, perms)
                 },
                 modifier = Modifier.testTag("confirm_create_teacher_invite")
             ) {
-                Text(if (mode == 0) "Generate Username & Code" else "Create Invite Link")
+                Text("Create Teacher Login")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

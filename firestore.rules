@@ -244,6 +244,17 @@ service cloud.firestore {
              isOptStr(data, 'acceptedByUid', 128);
     }
 
+    function isValidStudentCredential(data) {
+      return isStr(data.username, 3, 40) &&
+             isStr(data.usernameLower, 3, 40) &&
+             isStr(data.accessPassword, 4, 100) &&
+             isStr(data.schoolId, 1, 128) &&
+             isStr(data.schoolName, 1, 160) &&
+             isStr(data.schoolOwnerId, 1, 128) &&
+             data.status in ['active', 'revoked'] &&
+             isStr(data.createdBy, 1, 128);
+    }
+
     function isValidTeacherRequest(data) {
       return isStr(data.schoolId, 1, 128) &&
              isStr(data.schoolOwnerId, 1, 128) &&
@@ -752,6 +763,38 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt']) &&
                           existsAfter(/databases/$(database)/documents/schools/$(existing().schoolId)/members/$(request.auth.uid)))
                        );
+
+      allow delete: if isSignedIn() && isValidId(usernameLower) && isSchoolPrincipal(existing().schoolId);
+    }
+
+    match /student_credentials/{usernameLower} {
+      allow get: if isSignedIn() && isValidId(usernameLower);
+      allow list: if isSuperAdmin() || (isSignedIn() && (
+        resource.data.schoolOwnerId == request.auth.uid ||
+        isSchoolPrincipal(resource.data.schoolId)
+      ));
+
+      allow create: if isSignedIn() &&
+                       isValidId(usernameLower) &&
+                       incoming().usernameLower == usernameLower &&
+                       incoming().status == 'active' &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().schoolOwnerId == request.auth.uid &&
+                       isSchoolPrincipal(incoming().schoolId) &&
+                       incoming().keys().hasAll(['username', 'usernameLower', 'accessPassword', 'schoolId', 'schoolName', 'schoolOwnerId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['username', 'usernameLower', 'accessPassword', 'schoolId', 'schoolName', 'schoolOwnerId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isTimestampsCreate(incoming()) &&
+                       isValidStudentCredential(incoming()) &&
+                       !exists(/databases/$(database)/documents/student_credentials/$(usernameLower));
+
+      allow update: if isSignedIn() &&
+                       isValidId(usernameLower) &&
+                       isValidStudentCredential(incoming()) &&
+                       incoming().usernameLower == existing().usernameLower &&
+                       incoming().schoolId == existing().schoolId &&
+                       isTimestampsUpdate() &&
+                       isSchoolPrincipal(existing().schoolId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['accessPassword', 'status', 'schoolName', 'schoolOwnerId', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(usernameLower) && isSchoolPrincipal(existing().schoolId);
     }

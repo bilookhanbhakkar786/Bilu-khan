@@ -2376,6 +2376,176 @@ test("Student and Teacher self-deletion for Play Store compliance (with strict c
   await assertSucceeds(bobDb.collection("users").doc(TEACHER_UID).delete());
 });
 
+test("Principal manages student_credentials and Student verifies exact username before joining only that school", async () => {
+  const now = new Date();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("schools").doc("school_1").set({
+      schoolCode: "BL-100001",
+      ownerId: PRINCIPAL_UID,
+      name: "Beacon Light Academy",
+      schoolType: "Private",
+      address: "123 Rd",
+      city: "Lahore",
+      contactNumber: "123456",
+      email: "info@beacon.edu",
+      description: "Desc",
+      galleryUrls: [],
+      timezone: "UTC",
+      isPublic: true,
+      memberUids: [PRINCIPAL_UID],
+      staffUids: [PRINCIPAL_UID],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await adminDb.collection("schools").doc("school_1").collection("members").doc(PRINCIPAL_UID).set({
+      schoolId: "school_1",
+      schoolOwnerId: PRINCIPAL_UID,
+      userId: PRINCIPAL_UID,
+      role: "principal",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(PRINCIPAL_UID, { email: "alice@school.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(TEACHER_UID, { email: "bob@school.com", email_verified: true }).firestore();
+  const carolDb = testEnv.authenticatedContext(STUDENT_UID, { email: "carol@school.com", email_verified: true }).firestore();
+
+  const username = "Beacon.Students";
+  const usernameLower = "beacon.students";
+
+  // Non-principal cannot create student_credentials
+  await assertFails(
+    carolDb.collection("student_credentials").doc(usernameLower).set({
+      username,
+      usernameLower,
+      accessPassword: "StuPass123",
+      schoolId: "school_1",
+      schoolName: "Beacon Light Academy",
+      schoolOwnerId: PRINCIPAL_UID,
+      status: "active",
+      createdBy: STUDENT_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("student_credentials").doc(usernameLower).set({
+      username,
+      usernameLower,
+      accessPassword: "StuPass123",
+      schoolId: "school_1",
+      schoolName: "Beacon Light Academy",
+      schoolOwnerId: PRINCIPAL_UID,
+      status: "active",
+      createdBy: TEACHER_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Principal creates student_credentials
+  await assertSucceeds(
+    aliceDb.collection("student_credentials").doc(usernameLower).set({
+      username,
+      usernameLower,
+      accessPassword: "StuPass123",
+      schoolId: "school_1",
+      schoolName: "Beacon Light Academy",
+      schoolOwnerId: PRINCIPAL_UID,
+      status: "active",
+      createdBy: PRINCIPAL_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Another school's user / principal cannot overwrite or claim an existing username
+  const daveDb = testEnv.authenticatedContext("dave_principal", { email: "dave@other.com", email_verified: true }).firestore();
+  await assertFails(
+    daveDb.collection("student_credentials").doc(usernameLower).set({
+      username,
+      usernameLower,
+      accessPassword: "OtherPass",
+      schoolId: "school_2",
+      schoolName: "Other School",
+      schoolOwnerId: "dave_principal",
+      status: "active",
+      createdBy: "dave_principal",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Principal cannot switch existing username to another schoolId via set()
+  await assertFails(
+    aliceDb.collection("student_credentials").doc(usernameLower).set({
+      username,
+      usernameLower,
+      accessPassword: "OtherPass",
+      schoolId: "school_2",
+      schoolName: "Other School",
+      schoolOwnerId: PRINCIPAL_UID,
+      status: "active",
+      createdBy: PRINCIPAL_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Principal can list scoped student_credentials; Student/outsider cannot list
+  const listSnap = await assertSucceeds(
+    aliceDb.collection("student_credentials").where("schoolOwnerId", "==", PRINCIPAL_UID).get()
+  );
+  assert.equal(listSnap.size, 1);
+  await assertFails(carolDb.collection("student_credentials").get());
+  await assertFails(bobDb.collection("student_credentials").where("schoolOwnerId", "==", PRINCIPAL_UID).get());
+
+  // Student can get exact username doc to verify credentials
+  const credSnap = await assertSucceeds(carolDb.collection("student_credentials").doc(usernameLower).get());
+  assert.equal(credSnap.data().accessPassword, "StuPass123");
+  assert.equal(credSnap.data().schoolId, "school_1");
+  assert.equal(credSnap.data().status, "active");
+
+  // Student CANNOT update or delete student_credentials
+  await assertFails(
+    carolDb.collection("student_credentials").doc(usernameLower).update({
+      accessPassword: "Hacked",
+      updatedAt: now,
+    })
+  );
+  await assertFails(carolDb.collection("student_credentials").doc(usernameLower).delete());
+
+  // Principal CAN update password/status
+  await assertSucceeds(
+    aliceDb.collection("student_credentials").doc(usernameLower).update({
+      accessPassword: "UpdatedPass456",
+      status: "active",
+      updatedAt: now,
+    })
+  );
+
+  // Student joins ONLY that school after credential verification
+  await assertSucceeds(
+    carolDb.collection("schools").doc("school_1").collection("members").doc(STUDENT_UID).set({
+      schoolId: "school_1",
+      schoolOwnerId: PRINCIPAL_UID,
+      userId: STUDENT_UID,
+      role: "student",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Principal CAN delete student_credentials
+  await assertSucceeds(aliceDb.collection("student_credentials").doc(usernameLower).delete());
+});
+
+
 
 
 

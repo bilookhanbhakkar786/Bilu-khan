@@ -21,6 +21,7 @@ import com.example.data.model.SchoolClass
 import com.example.data.model.SchoolDirectoryEntry
 import com.example.data.model.SchoolMembership
 import com.example.data.model.StudentAccountRequest
+import com.example.data.model.StudentCredential
 import com.example.data.model.StudentRecord
 import com.example.data.model.TeacherAssignment
 import com.example.data.model.TeacherCredential
@@ -62,6 +63,7 @@ data class SchoolWorkspaceBundle(
     val sections: List<ClassSection>,
     val teachers: List<TeacherProfile>,
     val teacherInvitations: List<TeacherInvitation>,
+    val studentCredentials: List<StudentCredential> = emptyList(),
     val principalInvitations: List<PrincipalInvitation> = emptyList(),
     val teacherRequests: List<TeacherJoinRequest>,
     val teacherAssignments: List<TeacherAssignment>,
@@ -715,6 +717,14 @@ class SchoolRepository(
                             )
                         } else emptyList()
                     }
+                    val studentCredsDef = async {
+                        if (role == UserRole.PRINCIPAL) {
+                            safeListQuery<StudentCredential>(
+                                db.collection("student_credentials").whereEqualTo("schoolOwnerId", school.ownerId),
+                                "student_credentials"
+                            ).filter { it.schoolId == schoolId }
+                        } else emptyList()
+                    }
                     val principalInvitesDef = async {
                         if (role == UserRole.PRINCIPAL) {
                             safeListQuery<PrincipalInvitation>(
@@ -874,6 +884,7 @@ class SchoolRepository(
                             sections = sortedSections,
                             teachers = sortedTeachers,
                             teacherInvitations = invitesDef.await().sortedByDescending { it.createdAt?.seconds ?: 0L },
+                            studentCredentials = studentCredsDef.await().sortedByDescending { it.createdAt?.seconds ?: 0L },
                             principalInvitations = principalInvitesDef.await().sortedByDescending { it.createdAt?.seconds ?: 0L },
                             teacherRequests = teacherReqsDef.await().sortedByDescending { it.createdAt?.seconds ?: 0L },
                             teacherAssignments = sortedAssignments,
@@ -2137,6 +2148,192 @@ class SchoolRepository(
             fallbackName = teacherEnteredName.ifBlank { cred.username },
             fallbackPhone = teacherEnteredPhone
         )
+    }
+
+    suspend fun saveStudentCredential(
+        schoolId: String,
+        ownerId: String,
+        existingUsernameLower: String?,
+        newUsername: String,
+        accessPassword: String
+    ): Result<StudentCredential> = withContext(Dispatchers.IO) {
+        val cleanUsername = newUsername.trim().removePrefix("@").trim()
+        val cleanUsernameLower = cleanUsername.lowercase()
+        val cleanPassword = accessPassword.trim()
+
+        if (cleanUsernameLower.length < 3 || cleanUsernameLower.length > 40) {
+            return@withContext Result.failure(IllegalArgumentException("Student username must be between 3 and 40 characters."))
+        }
+        if (!Regex("^[a-zA-Z0-9_.-]+$").matches(cleanUsernameLower)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Username can only contain letters, numbers, dots, hyphens, and underscores.")
+            )
+        }
+        if (cleanPassword.length < 4 || cleanPassword.length > 100) {
+            return@withContext Result.failure(IllegalArgumentException("Student password must be between 4 and 100 characters."))
+        }
+
+        val credRef = db.collection("student_credentials").document(cleanUsernameLower)
+        try {
+            val school = schoolDoc(schoolId).get().await()
+                .toObject(School::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return@withContext Result.failure(IllegalStateException("School not found."))
+            if (school.ownerId != ownerId) {
+                return@withContext Result.failure(IllegalStateException("Only the School Principal can manage student login credentials."))
+            }
+
+            val existingOldLower = existingUsernameLower?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            if (existingOldLower == cleanUsernameLower && credRef.get().await().exists()) {
+                credRef.update(
+                    mapOf(
+                        "accessPassword" to cleanPassword,
+                        "status" to "active",
+                        "schoolName" to school.name.take(160),
+                        "schoolOwnerId" to school.ownerId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                if (credRef.get().await().exists()) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Student username '$cleanUsername' is already taken. Please choose another username.")
+                    )
+                }
+                val payload = mapOf(
+                    "username" to cleanUsername,
+                    "usernameLower" to cleanUsernameLower,
+                    "accessPassword" to cleanPassword,
+                    "schoolId" to schoolId,
+                    "schoolName" to school.name.take(160),
+                    "schoolOwnerId" to school.ownerId,
+                    "status" to "active",
+                    "createdBy" to ownerId,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.runBatch { batch ->
+                    batch.set(credRef, payload)
+                    if (existingOldLower != null && existingOldLower != cleanUsernameLower) {
+                        batch.delete(db.collection("student_credentials").document(existingOldLower))
+                    }
+                }.await()
+            }
+
+            val saved = credRef.get().await().toObject(
+                StudentCredential::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return@withContext Result.failure(IllegalStateException("Could not load saved student credentials."))
+            Result.success(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, credRef.path)
+            Result.failure(IllegalStateException(friendlyFirestoreMessage(e, "Failed to save student credentials."), e))
+        }
+    }
+
+    suspend fun deleteStudentCredential(
+        schoolId: String,
+        usernameLower: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = usernameLower.trim().lowercase()
+        val credRef = db.collection("student_credentials").document(clean)
+        try {
+            val snap = credRef.get().await()
+            if (snap.exists() && snap.getString("schoolId") == schoolId) {
+                credRef.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, credRef.path)
+            Result.failure(IllegalStateException(friendlyFirestoreMessage(e, "Failed to delete student credentials."), e))
+        }
+    }
+
+    suspend fun verifyAndEnterSchoolAsStudentByCredentials(
+        username: String,
+        accessPassword: String,
+        userId: String,
+        studentFullName: String = ""
+    ): Result<School> = withContext(Dispatchers.IO) {
+        val cleanUsernameLower = username.trim().removePrefix("@").trim().lowercase()
+        val cleanPassword = accessPassword.trim()
+        if (cleanUsernameLower.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Please enter your school's Student Username."))
+        }
+        if (cleanPassword.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Please enter the Student Password."))
+        }
+
+        val credRef = db.collection("student_credentials").document(cleanUsernameLower)
+        try {
+            val lockSnap = db.collection("principal_locks").document(userId).get().await()
+            if (lockSnap.exists()) {
+                return@withContext Result.failure(
+                    IllegalStateException("This Gmail account owns a school as Principal. Please sign out and sign in with a Student Gmail account.")
+                )
+            }
+
+            val credSnap = credRef.get().await()
+            if (!credSnap.exists()) {
+                return@withContext Result.failure(
+                    IllegalStateException("Student username '$cleanUsernameLower' was not found. Please check with your school principal.")
+                )
+            }
+            val cred = credSnap.toObject(
+                StudentCredential::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return@withContext Result.failure(IllegalStateException("Could not read student credentials."))
+
+            if (cred.status != "active") {
+                return@withContext Result.failure(
+                    IllegalStateException("These student credentials have been ${cred.status} by the principal.")
+                )
+            }
+            if (cred.accessPassword.trim() != cleanPassword) {
+                return@withContext Result.failure(
+                    IllegalStateException("Incorrect student password. Please check with your school principal.")
+                )
+            }
+
+            val existingMember = schoolDoc(cred.schoolId).collection("members").document(userId).get().await()
+            val existingRole = existingMember.getString("role")
+            if (existingMember.exists() && !existingRole.isNullOrBlank() && existingRole != UserRole.STUDENT.dbValue) {
+                return@withContext Result.failure(
+                    IllegalStateException("This Gmail account is registered as $existingRole in ${cred.schoolName}. Sign out and use another Gmail account for Student login.")
+                )
+            }
+
+            val enterResult = enterSchoolAsStudent(cred.schoolId, userId)
+            val enteredSchool = enterResult.getOrElse { err -> return@withContext Result.failure(err) }
+
+            val cleanName = studentFullName.trim().take(120)
+            if (cleanName.isNotBlank()) {
+                try {
+                    val userRef = db.collection("users").document(userId)
+                    val userSnap = userRef.get().await()
+                    val existingName = userSnap.getString("fullName").orEmpty()
+                    if (userSnap.exists() && (existingName.isBlank() || existingName == "Student" || existingName == "School User")) {
+                        userRef.update(
+                            mapOf(
+                                "fullName" to cleanName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            Result.success(enteredSchool)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, credRef.path)
+            Result.failure(IllegalStateException(friendlyFirestoreMessage(e, "Failed to verify student credentials."), e))
+        }
     }
 
     suspend fun acceptTeacherInvitation(
@@ -3631,6 +3828,12 @@ class SchoolRepository(
                 .forEach { refsToDelete.add(it.reference) }
 
             db.collection("teacher_credentials")
+                .whereEqualTo("schoolOwnerId", ownerId)
+                .get().await().documents
+                .filter { it.getString("schoolId") == schoolId }
+                .forEach { refsToDelete.add(it.reference) }
+
+            db.collection("student_credentials")
                 .whereEqualTo("schoolOwnerId", ownerId)
                 .get().await().documents
                 .filter { it.getString("schoolId") == schoolId }

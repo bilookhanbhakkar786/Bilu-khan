@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Business
@@ -36,6 +38,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -47,10 +50,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,13 +104,13 @@ fun AuthenticatedWorkspaceHost(
     hubState: HubUiState,
     hubViewModel: HubViewModel,
     authViewModel: AuthViewModel,
-    onOpenAdminDashboard: (() -> Unit)? = null
+    onOpenAdminDashboard: (() -> Unit)? = null,
+    onExitDemoMode: (() -> Unit)? = null
 ) {
     LaunchedEffect(school.id, user.id, role) {
         hubViewModel.loadWorkspace(school, user, role)
     }
 
-    val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     var selectedBottomTab by remember(role) { mutableStateOf("home") }
     var activeSubRoute by remember { mutableStateOf<WorkspaceSectionRoute?>(null) }
     var studentSchoolInitialTab by remember { mutableIntStateOf(0) }
@@ -145,7 +150,7 @@ fun AuthenticatedWorkspaceHost(
         WorkspaceSectionRoute.SCHOOL_PROFILE_POSTS -> "School Profile & Posts"
         WorkspaceSectionRoute.CLASSES_SESSIONS -> "Academic Sessions & Classes"
         WorkspaceSectionRoute.STUDENTS -> "Students"
-        WorkspaceSectionRoute.TEACHERS -> "Teachers & Invite Links"
+        WorkspaceSectionRoute.TEACHERS -> "Teachers & Credentials"
         WorkspaceSectionRoute.ATTENDANCE -> "Attendance"
         WorkspaceSectionRoute.ATTENDANCE_FILTER -> "Attendance % Filter"
         WorkspaceSectionRoute.TESTS_RESULTS -> "Tests & Results"
@@ -174,11 +179,29 @@ fun AuthenticatedWorkspaceHost(
             topBar = {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = topTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = topTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (hubViewModel.isDemoMode) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFFEF3C7)
+                                ) {
+                                    Text(
+                                        text = "DEMO",
+                                        color = Color(0xFFB45309),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = NavyPrimary,
@@ -194,6 +217,29 @@ fun AuthenticatedWorkspaceHost(
                         }
                     },
                     actions = {
+                        if (onExitDemoMode != null) {
+                            FilledTonalButton(
+                                onClick = onExitDemoMode,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color(0xFFFEE2E2),
+                                    contentColor = Color(0xFFDC2626)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(end = 4.dp)
+                                    .height(36.dp)
+                                    .testTag("topbar_exit_demo_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = "Exit Demo",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Exit Demo", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         if (onOpenAdminDashboard != null) {
                             FilledTonalButton(
                                 onClick = onOpenAdminDashboard,
@@ -325,7 +371,7 @@ fun AuthenticatedWorkspaceHost(
                                     WorkspaceSectionRoute.REPORTS ->
                                         ReportsCenterScreen(hubState, hubViewModel)
                                     WorkspaceSectionRoute.SETTINGS_PROFILE ->
-                                        ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel)
+                                        ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel, onExitDemoMode)
                                     WorkspaceSectionRoute.GLOBAL_SEARCH ->
                                         GlobalSearchScreen(hubState, hubViewModel)
                                     WorkspaceSectionRoute.TIMETABLE_HOMEWORK ->
@@ -347,7 +393,7 @@ fun AuthenticatedWorkspaceHost(
                                         "classes" -> ClassesAndSessionsScreen(hubState, hubViewModel)
                                         "attendance" -> AttendanceWorkspacePanel(hubState, hubViewModel)
                                         "notifications" -> NotificationsScreen(hubState, hubViewModel)
-                                        "profile" -> ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel)
+                                        "profile" -> ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel, onExitDemoMode)
                                     }
                                     UserRole.STUDENT -> when (selectedBottomTab) {
                                         "home" -> StudentHomeScreen(
@@ -366,17 +412,12 @@ fun AuthenticatedWorkspaceHost(
                                                 studentSchoolInitialTab = 2
                                                 selectedBottomTab = "my_school"
                                             },
-                                            onSwitchSchool = authViewModel::switchSchoolAsStudent,
-                                            pinnedSchools = authState.pinnedSchools,
-                                            isCurrentSchoolPinned = authState.pinnedSchools.any { it.id == school.id } ||
-                                                authState.user?.pinnedSchoolIds?.contains(school.id) == true,
-                                            onTogglePinCurrentSchool = { authViewModel.togglePinSchool(school) },
-                                            onSelectPinnedSchool = { pinned -> authViewModel.enterPublicSchoolAsStudent(pinned) }
+                                            onSwitchSchool = authViewModel::switchSchoolAsStudent
                                         )
                                         "my_school" -> StudentMySchoolScreen(hubState, hubViewModel, initialTab = studentSchoolInitialTab)
                                         "attendance" -> StudentAttendanceScreen(hubState, hubViewModel)
                                         "results" -> StudentResultsScreen(hubState, hubViewModel)
-                                        "profile" -> ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel)
+                                        "profile" -> ProfileAndSettingsScreen(hubState, hubViewModel, authViewModel, onExitDemoMode)
                                     }
                                 }
                             }

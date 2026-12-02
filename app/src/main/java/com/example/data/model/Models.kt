@@ -143,16 +143,36 @@ object TeacherInviteLinks {
         username: String,
         accessPassword: String
     ): String = buildString {
-        appendLine("You are invited to join *$schoolName* ($schoolCode) as a Teacher on *BL School Hub*!")
+        appendLine("You have been added as a Teacher at *$schoolName* ($schoolCode) on *BL School Hub*!")
         appendLine()
-        appendLine("Teacher Credentials:")
+        appendLine("Teacher Login Credentials:")
         appendLine("• *Username:* $username")
-        appendLine("• *Password / Code:* $accessPassword")
+        appendLine("• *Password:* $accessPassword")
         appendLine()
-        appendLine("To join:")
+        appendLine("How to login:")
         appendLine("1. Open BL School Hub app")
-        appendLine("2. Tap 'Join as Teacher' > 'Join via Username & Password'")
-        appendLine("3. Enter your Username & Password and sign in with Gmail to join.")
+        appendLine("2. Select *Teacher*")
+        appendLine("3. Enter your Username & Password and sign in with Gmail.")
+    }
+}
+
+object StudentCredentialLinks {
+    fun buildShareMessage(
+        schoolName: String,
+        schoolCode: String,
+        username: String,
+        accessPassword: String
+    ): String = buildString {
+        appendLine("Welcome to *$schoolName* ($schoolCode) on *BL School Hub*!")
+        appendLine()
+        appendLine("Student School Login Credentials:")
+        appendLine("• *Username:* $username")
+        appendLine("• *Password:* $accessPassword")
+        appendLine()
+        appendLine("How to open your school:")
+        appendLine("1. Open BL School Hub app")
+        appendLine("2. Select *Student*")
+        appendLine("3. Enter this Username & Password and sign in with Gmail.")
     }
 }
 
@@ -244,6 +264,21 @@ data class TeacherCredential(
     val status: String = "pending",
     val invitedBy: String = "",
     val acceptedByUid: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class StudentCredential(
+    @DocumentId val id: String = "",
+    val username: String = "",
+    val usernameLower: String = "",
+    val accessPassword: String = "",
+    val schoolId: String = "",
+    val schoolName: String = "",
+    val schoolOwnerId: String = "",
+    val status: String = "active",
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

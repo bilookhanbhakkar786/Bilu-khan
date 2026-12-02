@@ -134,6 +134,24 @@
       },
       "required": ["schoolId", "schoolName", "schoolOwnerId", "email", "emailLower", "fullName", "phone", "inviteCode", "permissions", "status", "invitedBy", "createdAt", "updatedAt"]
     },
+    "StudentCredential": {
+      "title": "StudentCredential",
+      "description": "Principal-managed shared student username and password stored at student_credentials/{usernameLower}.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "usernameLower": { "type": "string" },
+        "accessPassword": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "schoolOwnerId": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "usernameLower", "accessPassword", "schoolId", "schoolName", "schoolOwnerId", "status", "createdBy", "createdAt", "updatedAt"]
+    },
     "TeacherProfile": {
       "title": "TeacherProfile",
       "description": "Verified teacher profile and permission matrix inside a school.",
@@ -542,6 +560,7 @@
     "/principal_locks/{userId}": { "schema": { "$ref": "#/entities/PrincipalLock" }, "description": "1-school-per-principal enforcement lock" },
     "/school_directory/{schoolCode}": { "schema": { "$ref": "#/entities/SchoolDirectoryEntry" }, "description": "Public school directory entry" },
     "/teacher_invitations/{inviteCode}": { "schema": { "$ref": "#/entities/TeacherInvitation" }, "description": "Teacher invite codes" },
+    "/student_credentials/{usernameLower}": { "schema": { "$ref": "#/entities/StudentCredential" }, "description": "Principal-managed student login credentials" },
     "/principal_invitations/{inviteCode}": { "schema": { "$ref": "#/entities/PrincipalInvitation" }, "description": "Principal transfer invite codes" },
     "/schools/{schoolId}": { "schema": { "$ref": "#/entities/School" }, "description": "School root profile" },
     "/schools/{schoolId}/members/{memberUid}": { "schema": { "$ref": "#/entities/SchoolMembership" }, "description": "School RBAC memberships" },

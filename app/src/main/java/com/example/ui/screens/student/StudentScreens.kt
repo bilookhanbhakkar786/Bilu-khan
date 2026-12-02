@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Campaign
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AssistChip
@@ -73,7 +71,6 @@ import com.example.data.model.AcademicCalculators
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceSession
 import com.example.data.model.AttendanceStatus
-import com.example.data.model.School
 import com.example.data.model.StudentRecord
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SchoolAvatar
@@ -111,11 +108,7 @@ fun StudentHomeScreen(
     onOpenResults: () -> Unit,
     onOpenTimetableHomework: () -> Unit,
     onOpenTeachers: () -> Unit,
-    onSwitchSchool: (() -> Unit)? = null,
-    pinnedSchools: List<School> = emptyList(),
-    isCurrentSchoolPinned: Boolean = false,
-    onTogglePinCurrentSchool: (() -> Unit)? = null,
-    onSelectPinnedSchool: ((School) -> Unit)? = null
+    onSwitchSchool: (() -> Unit)? = null
 ) {
     val school = state.school ?: return
     val totalTestsCount = state.tests.size
@@ -204,73 +197,19 @@ fun StudentHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onTogglePinCurrentSchool != null) {
-                    AssistChip(
-                        onClick = onTogglePinCurrentSchool,
-                        label = {
-                            Text(
-                                if (isCurrentSchoolPinned) {
-                                    "Pinned (${pinnedSchools.size}/3)"
-                                } else {
-                                    "Pin School (${pinnedSchools.size}/3)"
-                                }
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (isCurrentSchoolPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                contentDescription = if (isCurrentSchoolPinned) "Unpin current school" else "Pin current school",
-                                tint = if (isCurrentSchoolPinned) RoyalBlue else NavyPrimary
-                            )
-                        },
-                        modifier = Modifier.testTag("student_pin_current_school_button")
-                    )
-                }
-                if (onSwitchSchool != null) {
+            if (onSwitchSchool != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     AssistChip(
                         onClick = onSwitchSchool,
-                        label = { Text("Search / Switch School") },
+                        label = { Text("Switch School (Username & Password)") },
                         leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
                         modifier = Modifier.testTag("student_switch_school_button")
                     )
-                }
-            }
-            if (pinnedSchools.isNotEmpty() && onSelectPinnedSchool != null) {
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    pinnedSchools.forEach { pinned ->
-                        val isCurrent = pinned.id == school.id
-                        FilterChip(
-                            selected = isCurrent,
-                            onClick = { if (!isCurrent) onSelectPinnedSchool(pinned) },
-                            label = {
-                                Text(
-                                    text = pinned.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isCurrent) Icons.Rounded.CheckCircle else Icons.Rounded.PushPin,
-                                    contentDescription = null
-                                )
-                            },
-                            modifier = Modifier.testTag("student_quick_pinned_${pinned.schoolCode}")
-                        )
-                    }
                 }
             }
             Spacer(Modifier.height(8.dp))

@@ -7,6 +7,7 @@ import com.example.data.model.toDisplayDateTime
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DoneAll
@@ -56,9 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AcademicCalculators
@@ -456,7 +460,8 @@ fun GlobalSearchScreen(
 fun ProfileAndSettingsScreen(
     state: HubUiState,
     viewModel: HubViewModel,
-    authViewModel: AuthViewModel
+    authViewModel: AuthViewModel,
+    onExitDemoMode: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val user = state.currentUser
@@ -478,6 +483,37 @@ fun ProfileAndSettingsScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(modifier = Modifier.widthIn(max = 640.dp)) {
+            if (viewModel.isDemoMode) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFFEF3C7),
+                    border = BorderStroke(1.5.dp, Color(0xFFF59E0B)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFFD97706))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Demo Review Mode Active (Play Console)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF92400E)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Logged in as Demo Principal (admin / admin). All features, school modules, and Super Admin dashboard are unlocked. Tap 'Exit Demo Mode' below to return.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF78350F)
+                            )
+                        }
+                    }
+                }
+            }
+
             SectionCard(title = "My Account & Profile") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (avatarUri != null || !user?.avatarUrl.isNullOrBlank()) {
@@ -531,7 +567,7 @@ fun ProfileAndSettingsScreen(
                         onClick = authViewModel::switchSchoolAsStudent,
                         modifier = Modifier.fillMaxWidth().testTag("profile_switch_school_button")
                     ) {
-                        Text("Browse / Open Another School")
+                        Text("Switch School (Username & Password)")
                     }
                 }
             }
@@ -617,7 +653,7 @@ fun ProfileAndSettingsScreen(
                         text = if (state.role == UserRole.TEACHER) {
                             "Remove your Teacher profile from ${school?.name ?: "this school"} and permanently delete your BL School Hub account."
                         } else {
-                            "Permanently delete your BL School Hub student account, pinned schools, and memberships."
+                            "Permanently delete your BL School Hub student account and school memberships."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -637,14 +673,20 @@ fun ProfileAndSettingsScreen(
 
             Spacer(Modifier.height(18.dp))
             Button(
-                onClick = authViewModel::logout,
+                onClick = {
+                    if (viewModel.isDemoMode && onExitDemoMode != null) {
+                        onExitDemoMode()
+                    } else {
+                        authViewModel.logout()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().height(52.dp).testTag("logout_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AbsentRed)
             ) {
                 Icon(Icons.Rounded.Logout, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Secure Logout")
+                Text(if (viewModel.isDemoMode) "Exit Demo Mode" else "Secure Logout")
             }
         }
     }
@@ -709,7 +751,7 @@ fun ProfileAndSettingsScreen(
                         UserRole.TEACHER ->
                             "This permanently deletes your Teacher account from ${school?.name ?: "this school"}, removes your class assignments and school access, and erases your BL School Hub profile."
                         UserRole.STUDENT ->
-                            "This permanently deletes your Student profile, pinned schools, and memberships from BL School Hub."
+                            "This permanently deletes your Student profile and school memberships from BL School Hub."
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
